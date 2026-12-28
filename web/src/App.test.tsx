@@ -86,6 +86,20 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Gate B41: from where?' })).toBeTruthy()
   })
 
+  it('shows — for the distance and time when the route cannot be found', async () => {
+    const user = userEvent.setup()
+    const ok = api
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) =>
+      new URL(input.url).pathname.endsWith('/route') ? json(422, { status: 422, detail: 'no walking route' }) : ok(input)))
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await user.click(await screen.findByRole('button', { name: east.name }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('no walking route')
+    expect(screen.getAllByText('—')).toHaveLength(2)
+  })
+
   it('shows the route, distance, time and AeroTrain step, and Back returns to the gate step', async () => {
     const user = userEvent.setup()
     const start = history.length
