@@ -1,0 +1,16 @@
+[_]
+schema-version = "0.2"
+
+# kpack reads this build env (it ignores buildpack groups): Node builds the UI in web/ into web/dist first, then Go
+# compiles the binary that embeds it.
+[[io.buildpacks.build.env]]
+name = "BP_NODE_PROJECT_PATH"
+value = "web"
+
+[[io.buildpacks.build.env]]
+name = "BP_NODE_RUN_SCRIPTS"
+value = "build"
+
+[[io.buildpacks.build.env]]
+name = "BP_GO_TARGETS"
+value = "./cmd/travel-goggles"

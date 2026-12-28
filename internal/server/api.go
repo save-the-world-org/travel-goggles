@@ -1,0 +1,172 @@
+// Package server serves the /v1 API and the glasses' UI.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"sort"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/route"
+)
+
+// AirportSummary is one airport the app covers.
+type AirportSummary struct {
+	Code string `json:"code" example:"IAD"`
+	Name string `json:"name" example:"Washington Dulles International"`
+	City string `json:"city" example:"Dulles, Virginia"`
+}
+
+// Place is a point a traveler can pick: a gate, a security checkpoint or an AeroTrain station.
+type Place struct {
+	ID   string         `json:"id" example:"gate-b41"`
+	Name string         `json:"name" example:"Gate B41"`
+	Kind string         `json:"kind" enum:"gate,checkpoint,station"`
+	Area string         `json:"area" example:"Concourse B"`
+	At   airports.Point `json:"at" doc:"Position in metres from the airport's centre point."`
+}
+
+// AirportDetail is an airport's map and the places on it.
+type AirportDetail struct {
+	AirportSummary
+	Source      string             `json:"source" doc:"Where the map and walkways come from."`
+	TrainSource string             `json:"trainSource" doc:"Where the train ride times come from."`
+	Outlines    []airports.Outline `json:"outlines" doc:"Building footprints, in metres from the airport's centre point."`
+	Places      []Place            `json:"places"`
+}
+
+// GateNotFound is the problem detail of a gate the airport doesn't have, with the closest names.
+type GateNotFound struct {
+	huma.ErrorModel
+	Suggestions []string `json:"suggestions" doc:"The closest gate names the airport has."`
+}
+
+type listAirportsOutput struct {
+	Body struct {
+		Items []AirportSummary `json:"items"`
+	}
+}
+
+type airportInput struct {
+	Code string `path:"code" example:"IAD"`
+}
+
+type airportOutput struct{ Body AirportDetail }
+
+type gateInput struct {
+	Code string `path:"code" example:"IAD"`
+	Gate string `path:"gate" example:"B41"`
+}
+
+type gateOutput struct{ Body Place }
+
+type routeInput struct {
+	Code string `path:"code" example:"IAD"`
+	From string `query:"from" required:"true" doc:"Id of the starting place." example:"sec-east"`
+	To   string `query:"to" required:"true" doc:"Id of the destination place." example:"gate-b41"`
+}
+
+type routeOutput struct{ Body route.Route }
+
+func place(n airports.Node) Place {
+	return Place{ID: n.ID, Name: n.Name, Kind: n.Kind, Area: n.Area, At: n.At}
+}
+
+// Register adds the /v1 operations to api.
+func Register(api huma.API, all map[string]*airports.Airport) {
+	lookup := func(code string) (*airports.Airport, error) {
+		if a := all[strings.ToUpper(code)]; a != nil {
+			return a, nil
+		}
+		return nil, huma.Error404NotFound(fmt.Sprintf("airport %s is not covered; GET /v1/airports lists those that are", code))
+	}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "list-airports", Method: http.MethodGet, Path: "/v1/airports",
+		Summary: "List the airports the app covers",
+	}, func(ctx context.Context, _ *struct{}) (*listAirportsOutput, error) {
+		out := &listAirportsOutput{}
+		out.Body.Items = []AirportSummary{}
+		for _, a := range all {
+			out.Body.Items = append(out.Body.Items, AirportSummary{a.Code, a.Name, a.City})
+		}
+		sort.Slice(out.Body.Items, func(i, j int) bool { return out.Body.Items[i].Code < out.Body.Items[j].Code })
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-airport", Method: http.MethodGet, Path: "/v1/airports/{code}",
+		Summary: "Get an airport's map and the places a traveler can pick",
+	}, func(ctx context.Context, in *airportInput) (*airportOutput, error) {
+		a, err := lookup(in.Code)
+		if err != nil {
+			return nil, err
+		}
+		out := &airportOutput{Body: AirportDetail{
+			AirportSummary: AirportSummary{a.Code, a.Name, a.City},
+			Source:         a.Source, TrainSource: a.TrainSource, Outlines: a.Outlines, Places: []Place{},
+		}}
+		for _, n := range a.Places() {
+			out.Body.Places = append(out.Body.Places, place(n))
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-gate", Method: http.MethodGet, Path: "/v1/airports/{code}/gates/{gate}",
+		Summary:     "Look up a gate by the name the traveler typed",
+		Description: "Answers 404 with the closest gate names in suggestions when the airport has no such gate.",
+		Responses: map[string]*huma.Response{"404": {
+			Description: "The airport has no such gate.",
+			Content: map[string]*huma.MediaType{"application/problem+json": {
+				Schema: api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[GateNotFound](), true, ""),
+			}},
+		}},
+	}, func(ctx context.Context, in *gateInput) (*gateOutput, error) {
+		a, err := lookup(in.Code)
+		if err != nil {
+			return nil, err
+		}
+		g, sugg := a.Gate(in.Gate)
+		if g == nil {
+			return nil, &GateNotFound{
+				ErrorModel: huma.ErrorModel{
+					Status: http.StatusNotFound, Title: "Not Found",
+					Detail: fmt.Sprintf("gate %s is not known at %s; did you mean %s?", in.Gate, a.Code, strings.Join(sugg, ", ")),
+				},
+				Suggestions: sugg,
+			}
+		}
+		return &gateOutput{Body: place(*g)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-route", Method: http.MethodGet, Path: "/v1/airports/{code}/route",
+		Summary:     "Get walking directions between two places",
+		Description: "The quickest route by walking time (1.3 m/s) plus AeroTrain ride time.",
+	}, func(ctx context.Context, in *routeInput) (*routeOutput, error) {
+		a, err := lookup(in.Code)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range []string{in.From, in.To} {
+			if n := a.Node(id); n == nil || n.Kind == "" {
+				return nil, huma.Error404NotFound(fmt.Sprintf("place %s is not known at %s; GET /v1/airports/%s lists the places", id, a.Code, a.Code))
+			}
+		}
+		r, err := route.Find(a, in.From, in.To)
+		if errors.Is(err, route.ErrNoRoute) {
+			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("no walking route from %s to %s at %s", in.From, in.To, a.Code))
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &routeOutput{Body: *r}, nil
+	})
+}

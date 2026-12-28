@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Travel Goggles",
+  "description": "Walking directions to your gate.",
+  "appearance": {
+    "theme_color": "#4FD1C5",
+    "icon": {
+      "src": "../brand/travel-goggles.svg"
+    }
+  }
+}

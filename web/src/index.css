@@ -1,0 +1,37 @@
+@import 'tailwindcss';
+
+/* The design tokens. The display is additive: black is see-through, so the ground stays black and everything is
+   drawn in light. Light and dark schemes are the same on the glasses. */
+@theme {
+  --color-ground: #000000;
+  --color-light: #f5f7f8;
+  --color-dim: #9aa6ad;
+  --color-accent: #4fd1c5;
+  --radius-choice: 0.75rem;
+  --font-sans: system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-ground);
+    color: var(--color-light);
+    color-scheme: dark;
+  }
+}
+
+@layer components {
+  .choice {
+    @apply rounded-choice w-full border-2 border-dim px-4 py-2 text-left text-lg focus:border-accent focus:outline-none;
+  }
+  .field {
+    @apply rounded-choice w-28 border-2 border-dim bg-ground px-3 py-2 text-xl uppercase focus:border-accent focus:outline-none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

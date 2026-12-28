@@ -1,0 +1,53 @@
+import { useQuery } from '@tanstack/react-query'
+import { useClient, type Place } from './api/client'
+import { distance, minutes, UNKNOWN } from './format'
+import { MapView } from './MapView'
+import { Screen } from './Screen'
+import { useFocusOnMount } from './focus'
+
+export function Directions({ airport, from, to }: { airport: string; from: Place; to: Place }) {
+  const client = useClient()
+  const detail = useQuery({
+    queryKey: ['airport', airport],
+    queryFn: async () => {
+      const { data, error } = await client.GET('/v1/airports/{code}', { params: { path: { code: airport } } })
+      if (error) throw new Error(error.detail ?? 'Could not load the airport')
+      return data
+    },
+  })
+  const route = useQuery({
+    queryKey: ['route', airport, from.id, to.id],
+    queryFn: async () => {
+      const { data, error } = await client.GET('/v1/airports/{code}/route', {
+        params: { path: { code: airport }, query: { from: from.id, to: to.id } },
+      })
+      if (error) throw new Error(error.detail ?? 'Could not find a route')
+      return data
+    },
+  })
+  const r = route.data
+  const legs = r?.legs ?? []
+  const back = useFocusOnMount<HTMLButtonElement>()
+
+  return (
+    <Screen title={`To ${to.name}`}>
+      <MapView outlines={detail.data?.outlines ?? []} legs={legs} />
+      {route.isError && <p role="alert">{route.error.message}</p>}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-lg">
+        <dt className="text-dim">On foot</dt>
+        <dd>{r ? distance(r.walkFeet, r.walkMetres) : UNKNOWN}</dd>
+        <dt className="text-dim">Time</dt>
+        <dd>{r ? minutes(r.minutes) : UNKNOWN}</dd>
+      </dl>
+      <ol className="flex list-decimal flex-col gap-1 pl-6">
+        {legs.map((l, i) => (
+          <li key={i}>{l.step}</li>
+        ))}
+      </ol>
+      <button type="button" className="choice mt-auto" ref={back} onClick={() => history.back()}>
+        Back
+      </button>
+      <p className="text-dim text-xs">From {from.name}. Map is a schematic, not surveyed; times assume 1.3 m/s.</p>
+    </Screen>
+  )
+}

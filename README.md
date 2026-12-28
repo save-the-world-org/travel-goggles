@@ -1,1 +1,55 @@
 # travel-goggles
+
+Travel Goggles: walking directions to your gate on Ray-Ban Display glasses. Pick the airport (Washington Dulles,
+IAD, for now), type your gate, pick where you are starting from (a security checkpoint, an AeroTrain station or a
+gate), and see the route on a map of the terminal with the distance on foot, about how long it takes, and the steps.
+No sign-in: anyone with the address can open it (see `docs/decisions/0001-stack.md`).
+
+## Run it locally
+
+Needs Go and Node 22 or later.
+
+```sh
+make web                     # install, lint, typecheck, test and build the UI into web/dist
+go run ./cmd/travel-goggles  # serves the API and the UI on http://localhost:8080 ($PORT)
+```
+
+`npm --prefix web run dev` serves the UI with hot reload on :5173 and proxies `/v1` to the Go service.
+
+`make verify` is the gate CI runs: gofmt, build, vet, golangci-lint, tests and govulncheck for Go, then the UI's
+lint, typecheck, tests, build and the first-load size check (under 300 KB and 15 requests).
+
+After changing the API, run `make openapi`: it regenerates `openapi.yaml` from the code and the UI's client types
+from it. A test fails when `openapi.yaml` drifts from the code.
+
+## API
+
+- `GET /v1/airports`: the airports covered.
+- `GET /v1/airports/{code}`: the airport's map (building outlines, in metres) and the places a traveler can pick.
+- `GET /v1/airports/{code}/gates/{gate}`: a gate by the name typed; 404 with `suggestions` when there is no such gate.
+- `GET /v1/airports/{code}/route?from=&to=`: the quickest route, by walking time at 1.3 m/s plus AeroTrain ride time.
+- `GET /metrics`: Prometheus metrics. `/openapi.json` and `/openapi.yaml`: the API's description.
+
+## Settings
+
+| Variable       | Default | What it does                                                           |
+|----------------|---------|------------------------------------------------------------------------|
+| `PORT`         | `8080`  | The port to serve on.                                                  |
+| `MEMORY_LIMIT` | none    | The container's memory limit in bytes; the binary sets GOMEMLIMIT to 90%. |
+| `ZONE`         | empty   | The zone's name, written on every request's log line.                  |
+
+## How it ships
+
+Buildpacks build one image per commit on main from `project.toml` (Node builds `web/`, then Go builds
+`cmd/travel-goggles`, which embeds it). Infrared's chart deploys it to `travel-goggles-rc`, then on approval to
+`travel-goggles-production`. Both zones are set Public in Infrared (the glasses can't complete a sign-in).
+
+## Add it to the glasses
+
+In the Meta AI app: App Settings, App connections, Add a Web App, and give it the zone's address. Then open Travel
+Goggles from the glasses' apps.
+
+## Airport data
+
+`internal/airports/data/iad.json` is a schematic of IAD traced by hand, not surveyed, and AeroTrain ride times are
+estimates; both say so in the file. Nothing a traveler types is stored.
