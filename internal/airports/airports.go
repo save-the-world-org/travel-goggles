@@ -1,0 +1,228 @@
+// Package airports holds the walking data of the airports Travel Goggles covers. The data ships in the binary and
+// is read-only.
+package airports
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"math"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+//go:embed data/*.json
+var dataFS embed.FS
+
+// Kinds of the places a traveler can pick.
+const (
+	KindGate       = "gate"
+	KindCheckpoint = "checkpoint"
+	KindStation    = "station"
+)
+
+// Point is a position in metres from the airport's centre point: X east, Y toward the concourses.
+type Point [2]float64
+
+// Node is a point of the walkway graph. Places a traveler can pick have a Name and a Kind.
+type Node struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	Kind string `json:"kind,omitempty"`
+	Area string `json:"area"`
+	At   Point  `json:"at"`
+}
+
+// Edge joins two nodes. A train edge is an AeroTrain leg with its ride time; any other edge is walked.
+type Edge struct {
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Via         string `json:"via,omitempty"`
+	Train       bool   `json:"train,omitempty"`
+	RideMinutes int    `json:"rideMinutes,omitempty"`
+}
+
+// Length is the straight distance between the edge's ends, in metres.
+func (a *Airport) Length(e Edge) float64 {
+	p, q := a.byID[e.From].At, a.byID[e.To].At
+	return math.Hypot(q[0]-p[0], q[1]-p[1])
+}
+
+// Outline is a building's footprint.
+type Outline struct {
+	Name   string  `json:"name"`
+	Points []Point `json:"points"`
+}
+
+// gateRow places gates first..last of a concourse evenly between two nodes, joined in a line.
+type gateRow struct {
+	Area   string `json:"area"`
+	Prefix string `json:"prefix"`
+	First  int    `json:"first"`
+	Last   int    `json:"last"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+}
+
+// Airport is one airport's map and walkway graph.
+type Airport struct {
+	Code        string    `json:"code"`
+	Name        string    `json:"name"`
+	City        string    `json:"city"`
+	Source      string    `json:"source"`
+	TrainSource string    `json:"trainSource"`
+	Outlines    []Outline `json:"outlines"`
+	Nodes       []Node    `json:"nodes"`
+	Edges       []Edge    `json:"edges"`
+	GateRows    []gateRow `json:"gateRows"`
+
+	byID map[string]*Node
+}
+
+// Node answers the node with the id, or nil.
+func (a *Airport) Node(id string) *Node { return a.byID[id] }
+
+// Places answers the nodes a traveler can pick, checkpoints and stations first, then gates in order.
+func (a *Airport) Places() []Node {
+	var out []Node
+	for _, n := range a.Nodes {
+		if n.Kind != "" {
+			out = append(out, n)
+		}
+	}
+	rank := map[string]int{KindCheckpoint: 0, KindStation: 1, KindGate: 2}
+	sort.SliceStable(out, func(i, j int) bool { return rank[out[i].Kind] < rank[out[j].Kind] })
+	return out
+}
+
+// Gate answers the gate named name (any case, spaces ignored), or nil and the closest names.
+func (a *Airport) Gate(name string) (*Node, []string) {
+	want := strings.ToUpper(strings.ReplaceAll(name, " ", ""))
+	type cand struct {
+		name string
+		d    int
+	}
+	var cands []cand
+	for i := range a.Nodes {
+		n := &a.Nodes[i]
+		if n.Kind != KindGate {
+			continue
+		}
+		if n.Name == "Gate "+want {
+			return n, nil
+		}
+		cands = append(cands, cand{strings.TrimPrefix(n.Name, "Gate "), gateDistance(want, strings.TrimPrefix(n.Name, "Gate "))})
+	}
+	sort.SliceStable(cands, func(i, j int) bool { return cands[i].d < cands[j].d })
+	var out []string
+	for i := 0; i < len(cands) && i < 3; i++ {
+		out = append(out, cands[i].name)
+	}
+	return nil, out
+}
+
+// gateDistance ranks how close gate got is to the typed want: the edit distance of the names, then how far apart
+// the numbers are, so Z99 suggests the highest numbers and B4l suggests B4.
+func gateDistance(want, got string) int {
+	d := levenshtein(want, got) * 1000
+	wn, _ := strconv.Atoi(strings.TrimLeft(want, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+	gn, _ := strconv.Atoi(strings.TrimLeft(got, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+	if wn > gn {
+		return d + wn - gn
+	}
+	return d + gn - wn
+}
+
+func levenshtein(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+// Load reads every airport the binary carries, keyed by code.
+func Load() (map[string]*Airport, error) {
+	files, err := dataFS.ReadDir("data")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*Airport{}
+	for _, f := range files {
+		b, err := dataFS.ReadFile(path.Join("data", f.Name()))
+		if err != nil {
+			return nil, err
+		}
+		a, err := parse(b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Name(), err)
+		}
+		out[a.Code] = a
+	}
+	return out, nil
+}
+
+func parse(b []byte) (*Airport, error) {
+	var a Airport
+	if err := json.Unmarshal(b, &a); err != nil {
+		return nil, err
+	}
+	a.byID = map[string]*Node{}
+	for i := range a.Nodes {
+		a.byID[a.Nodes[i].ID] = &a.Nodes[i]
+	}
+	for _, r := range a.GateRows {
+		from, to := a.byID[r.From], a.byID[r.To]
+		if from == nil || to == nil {
+			return nil, fmt.Errorf("gate row %s%d-%d: unknown end", r.Prefix, r.First, r.Last)
+		}
+		n := r.Last - r.First + 1
+		prev := r.From
+		for i := 0; i < n; i++ {
+			f := float64(i+1) / float64(n+1)
+			g := Node{
+				ID:   strings.ToLower(fmt.Sprintf("gate-%s%d", r.Prefix, r.First+i)),
+				Name: fmt.Sprintf("Gate %s%d", r.Prefix, r.First+i),
+				Kind: KindGate,
+				Area: r.Area,
+				At:   Point{from.At[0] + f*(to.At[0]-from.At[0]), from.At[1] + f*(to.At[1]-from.At[1])},
+			}
+			a.Nodes = append(a.Nodes, g)
+			a.Edges = append(a.Edges, Edge{From: prev, To: g.ID})
+			prev = g.ID
+		}
+		a.Edges = append(a.Edges, Edge{From: prev, To: r.To})
+	}
+	a.GateRows = nil
+	// Appending moved the nodes: index them again.
+	a.byID = map[string]*Node{}
+	for i := range a.Nodes {
+		if a.byID[a.Nodes[i].ID] != nil {
+			return nil, fmt.Errorf("node %s is listed twice", a.Nodes[i].ID)
+		}
+		a.byID[a.Nodes[i].ID] = &a.Nodes[i]
+	}
+	for _, e := range a.Edges {
+		if a.byID[e.From] == nil || a.byID[e.To] == nil {
+			return nil, fmt.Errorf("edge %s-%s: unknown node", e.From, e.To)
+		}
+		if e.Train && e.RideMinutes <= 0 {
+			return nil, fmt.Errorf("train edge %s-%s has no ride time", e.From, e.To)
+		}
+	}
+	return &a, nil
+}

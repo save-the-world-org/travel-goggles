@@ -1,0 +1,59 @@
+{
+  "code": "IAD",
+  "name": "Washington Dulles International",
+  "city": "Dulles, Virginia",
+  "source": "Schematic traced by hand from the airport's published terminal map: metres from the Main Terminal's centre, x east along the terminal, y toward the midfield concourses. Gates are spaced evenly along each concourse; not every number in a range may be in use. Not surveyed; to be replaced by an OpenStreetMap (ODbL) import.",
+  "trainSource": "AeroTrain ride times are estimates: about 2 minutes on the train plus an average wait, rounded up to whole minutes. Not measured.",
+  "outlines": [
+    { "name": "Main Terminal", "points": [[-190, -45], [190, -45], [190, 45], [-190, 45]] },
+    { "name": "Concourses A and B", "points": [[-670, 580], [670, 580], [670, 625], [-670, 625]] },
+    { "name": "Concourses C and D", "points": [[-520, 1130], [520, 1130], [520, 1175], [-520, 1175]] }
+  ],
+  "nodes": [
+    { "id": "sec-east", "name": "Main Terminal security (East)", "kind": "checkpoint", "area": "Main Terminal", "at": [110, 0] },
+    { "id": "sec-west", "name": "Main Terminal security (West)", "kind": "checkpoint", "area": "Main Terminal", "at": [-110, 0] },
+    { "id": "sec-ab", "name": "A/B security (mezzanine)", "kind": "checkpoint", "area": "Main Terminal", "at": [0, 15] },
+    { "id": "mt-hub", "area": "Main Terminal", "at": [0, 35] },
+    { "id": "st-mt", "name": "AeroTrain, Main Terminal station", "kind": "station", "area": "Main Terminal", "at": [0, 70] },
+    { "id": "ab-hub", "area": "Concourses A and B", "at": [0, 600] },
+    { "id": "b-start", "area": "Concourse B", "at": [-40, 600] },
+    { "id": "b-mid", "area": "Concourse B", "at": [-300, 600] },
+    { "id": "b-end", "area": "Concourse B", "at": [-650, 600] },
+    { "id": "st-b", "name": "AeroTrain, Concourse B station", "kind": "station", "area": "Concourse B", "at": [-300, 640] },
+    { "id": "a-start", "area": "Concourse A", "at": [40, 600] },
+    { "id": "a-mid", "area": "Concourse A", "at": [300, 600] },
+    { "id": "a-end", "area": "Concourse A", "at": [650, 600] },
+    { "id": "st-a", "name": "AeroTrain, Concourse A station", "kind": "station", "area": "Concourse A", "at": [300, 640] },
+    { "id": "cd-hub", "area": "Concourses C and D", "at": [0, 1150] },
+    { "id": "c-start", "area": "Concourse C", "at": [-20, 1150] },
+    { "id": "c-end", "area": "Concourse C", "at": [-500, 1150] },
+    { "id": "d-start", "area": "Concourse D", "at": [20, 1150] },
+    { "id": "d-end", "area": "Concourse D", "at": [500, 1150] },
+    { "id": "st-c", "name": "AeroTrain, Concourse C station", "kind": "station", "area": "Concourse C", "at": [0, 1190] }
+  ],
+  "edges": [
+    { "from": "sec-east", "to": "mt-hub" },
+    { "from": "sec-west", "to": "mt-hub" },
+    { "from": "sec-ab", "to": "mt-hub" },
+    { "from": "mt-hub", "to": "st-mt" },
+    { "from": "mt-hub", "to": "ab-hub", "via": "the walkway to Concourses A and B" },
+    { "from": "ab-hub", "to": "b-start" },
+    { "from": "b-mid", "to": "st-b" },
+    { "from": "ab-hub", "to": "a-start" },
+    { "from": "a-mid", "to": "st-a" },
+    { "from": "cd-hub", "to": "c-start" },
+    { "from": "cd-hub", "to": "d-start" },
+    { "from": "cd-hub", "to": "st-c" },
+    { "from": "st-mt", "to": "st-a", "train": true, "rideMinutes": 3 },
+    { "from": "st-mt", "to": "st-b", "train": true, "rideMinutes": 3 },
+    { "from": "st-mt", "to": "st-c", "train": true, "rideMinutes": 5 }
+  ],
+  "gateRows": [
+    { "area": "Concourse A", "prefix": "A", "first": 1, "last": 20, "from": "a-start", "to": "a-mid" },
+    { "area": "Concourse A", "prefix": "A", "first": 21, "last": 42, "from": "a-mid", "to": "a-end" },
+    { "area": "Concourse B", "prefix": "B", "first": 10, "last": 40, "from": "b-start", "to": "b-mid" },
+    { "area": "Concourse B", "prefix": "B", "first": 41, "last": 78, "from": "b-mid", "to": "b-end" },
+    { "area": "Concourse C", "prefix": "C", "first": 1, "last": 28, "from": "c-start", "to": "c-end" },
+    { "area": "Concourse D", "prefix": "D", "first": 1, "last": 32, "from": "d-start", "to": "d-end" }
+  ]
+}

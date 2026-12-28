@@ -1,0 +1,89 @@
+// Command travel-goggles serves gate-to-gate walking directions to Ray-Ban Display glasses.
+//
+//	travel-goggles          serve the API and the UI on $PORT (8080)
+//	travel-goggles openapi  print the API's OpenAPI document as YAML
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/server"
+	"github.com/save-the-world-org/travel-goggles/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(os.Args[1:], log); err != nil {
+		log.Error("exit", "error", err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(args []string, log *slog.Logger) error {
+	all, err := airports.Load()
+	if err != nil {
+		return err
+	}
+	if len(args) > 0 && args[0] == "openapi" {
+		b, err := server.NewAPI(http.NewServeMux(), version, all).OpenAPI().YAML()
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(b)
+		return err
+	}
+	if len(args) > 0 {
+		return fmt.Errorf("unknown command %q; run with no arguments to serve, or openapi", args[0])
+	}
+
+	// MEMORY_LIMIT is the container's memory limit in bytes; leave the collector 10% of headroom below it.
+	if v, err := strconv.ParseInt(os.Getenv("MEMORY_LIMIT"), 10, 64); err == nil && v > 0 {
+		debug.SetMemoryLimit(v / 10 * 9)
+	}
+	ui, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		return err
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           server.New(server.Options{Version: version, Zone: os.Getenv("ZONE"), UI: ui, Log: log}, all),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	log.Info("serving", "port", port, "version", version)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	// Stop taking requests, finish those in flight, then exit.
+	shut, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shut); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
