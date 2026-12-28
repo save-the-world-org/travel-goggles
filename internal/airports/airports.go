@@ -97,9 +97,16 @@ func (a *Airport) Places() []Node {
 	return out
 }
 
+// maxGateName bounds how much of a typed gate name Gate compares.
+const maxGateName = 16
+
 // Gate answers the gate named name (any case, spaces ignored), or nil and the closest names.
 func (a *Airport) Gate(name string) (*Node, []string) {
 	want := strings.ToUpper(strings.ReplaceAll(name, " ", ""))
+	// The name comes from a URL: no gate is this long, so rank on its start and keep the work bounded.
+	if len(want) > maxGateName {
+		want = want[:maxGateName]
+	}
 	type cand struct {
 		name string
 		d    int

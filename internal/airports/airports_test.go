@@ -2,6 +2,7 @@ package airports
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,21 @@ func TestGate(t *testing.T) {
 				t.Fatalf("Gate(%q) suggests %v, want up to 3 including %s", tt.typed, sugg, tt.suggest)
 			}
 		})
+	}
+}
+
+// The gate comes from the URL of a public endpoint, up to the server's 1 MB header limit: a long name must not
+// make the lookup's edit distances cost per character typed.
+func TestGateLongInputIsBounded(t *testing.T) {
+	a := iad(t)
+	long := strings.Repeat("B", 100_000)
+	allocs := testing.AllocsPerRun(1, func() {
+		if g, sugg := a.Gate(long); g != nil || len(sugg) == 0 {
+			t.Fatalf("Gate(long) = %v, %v", g, sugg)
+		}
+	})
+	if allocs > 20_000 {
+		t.Fatalf("Gate(long) made %.0f allocations, want the work bounded", allocs)
 	}
 }
 
