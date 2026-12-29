@@ -85,8 +85,10 @@ export function GateStep(props: {
   gate: Place | null
   onGate: (p: Place | null) => void
   onStart: (p: Place) => void
+  // onTrip opens the trip card; without it, there is no Trip button.
+  onTrip?: () => void
 }) {
-  const { airport, gate, onGate, onStart } = props
+  const { airport, gate, onGate, onStart, onTrip } = props
   const client = useClient()
   const detail = useQuery({
     queryKey: ['airport', airport],
@@ -109,6 +111,14 @@ export function GateStep(props: {
             <button type="button" className="underline" onClick={() => onGate(null)}>
               Change gate
             </button>
+            {onTrip && (
+              <>
+                {' '}
+                <button type="button" className="underline" onClick={onTrip}>
+                  Trip
+                </button>
+              </>
+            )}
           </p>
           {detail.isError && <p role="alert">{detail.error.message}</p>}
           <ul className="flex flex-col gap-1">

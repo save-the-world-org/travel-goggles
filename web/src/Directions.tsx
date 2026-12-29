@@ -4,8 +4,12 @@ import { distance, minutes, UNKNOWN } from './format'
 import { MapView } from './MapView'
 import { Screen } from './Screen'
 import { useFocusOnMount } from './focus'
+import { boardingVerdict, useNow } from './trip'
 
-export function Directions({ airport, from, to }: { airport: string; from: Place; to: Place }) {
+// departure is the trip card's "HH:MM", read from the glasses; without one there is no boarding line.
+export function Directions(props: { airport: string; from: Place; to: Place; departure?: string | null }) {
+  const { airport, from, to, departure } = props
+  const now = useNow()
   const client = useClient()
   const detail = useQuery({
     queryKey: ['airport', airport],
@@ -38,6 +42,12 @@ export function Directions({ airport, from, to }: { airport: string; from: Place
         <dd>{r ? distance(r.walkFeet, r.walkMetres) : UNKNOWN}</dd>
         <dt className="text-dim">Time</dt>
         <dd>{r ? minutes(r.minutes) : UNKNOWN}</dd>
+        {departure && (
+          <>
+            <dt className="text-dim">Boarding</dt>
+            <dd>{boardingVerdict(now, departure, r?.minutes) ?? UNKNOWN}</dd>
+          </>
+        )}
       </dl>
       <ol className="flex list-decimal flex-col gap-1 pl-6">
         {legs.map((l, i) => (

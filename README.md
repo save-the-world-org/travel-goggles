@@ -28,6 +28,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 - `GET /v1/airports/{code}`: the airport's map (building outlines, in metres) and the places a traveler can pick.
 - `GET /v1/airports/{code}/gates/{gate}`: a gate by the name typed; 404 with `suggestions` when there is no such gate.
 - `GET /v1/airports/{code}/route?from=&to=`: the quickest route, by walking time at 1.3 m/s plus AeroTrain ride time.
+- `GET /v1/features`: the release flags that are on, such as `{"tripCard": false}`. It carries no traveler data.
 - `GET /metrics`: Prometheus metrics. `/openapi.json` and `/openapi.yaml`: the API's description.
 
 ## Settings
@@ -37,6 +38,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `PORT`         | `8080`  | The port to serve on.                                                  |
 | `MEMORY_LIMIT` | none    | The container's memory limit in bytes; the binary sets GOMEMLIMIT to 90%. |
 | `ZONE`         | empty   | The zone's name, written on every request's log line.                  |
+| `TRIP_CARD`    | `false` | Release flag: the trip card (departure time, confirmation code, check-in and boarding countdowns, the boarding line on directions). What the traveler types stays in the glasses' storage and never reaches the server. Retire by 2027-03-31. |
 
 ## How it ships
 

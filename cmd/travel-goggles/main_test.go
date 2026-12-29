@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+func TestFeatures(t *testing.T) {
+	tests := []struct {
+		tripCard string
+		want     bool
+	}{
+		{"", false},
+		{"false", false},
+		{"nonsense", false},
+		{"true", true},
+		{"1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tripCard, func(t *testing.T) {
+			got := features(func(k string) string {
+				if k == "TRIP_CARD" {
+					return tt.tripCard
+				}
+				return ""
+			})
+			if got.TripCard != tt.want {
+				t.Fatalf("TRIP_CARD=%q: TripCard = %v, want %v", tt.tripCard, got.TripCard, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

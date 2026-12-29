@@ -129,6 +129,22 @@ components:
           format: uri
           type: string
       type: object
+    Features:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Features.json
+          format: uri
+          readOnly: true
+          type: string
+        tripCard:
+          description: "The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."
+          type: boolean
+      required:
+        - tripCard
+      type: object
     GateNotFound:
       additionalProperties: false
       properties:
@@ -487,3 +503,20 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get walking directions between two places
+  /v1/features:
+    get:
+      operationId: get-features
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Features"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get the release flags that are on

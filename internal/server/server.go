@@ -24,21 +24,23 @@ type Options struct {
 	// UI is the built web app, with index.html at its root.
 	UI  fs.FS
 	Log *slog.Logger
+	// Features are the release flags the UI reads from GET /v1/features.
+	Features Features
 }
 
 // NewAPI answers the huma API on mux, with the /v1 operations registered.
-func NewAPI(mux *http.ServeMux, version string, all map[string]*airports.Airport) huma.API {
+func NewAPI(mux *http.ServeMux, version string, all map[string]*airports.Airport, f Features) huma.API {
 	cfg := huma.DefaultConfig("Travel Goggles", version)
 	cfg.DocsPath = ""
 	api := humago.New(mux, cfg)
-	Register(api, all)
+	Register(api, all, f)
 	return api
 }
 
 // New answers the service's handler: the /v1 API, /metrics and the UI at /.
 func New(o Options, all map[string]*airports.Airport) http.Handler {
 	mux := http.NewServeMux()
-	NewAPI(mux, o.Version, all)
+	NewAPI(mux, o.Version, all, o.Features)
 	m := &metrics{version: o.Version, requests: map[string]int{}}
 	mux.Handle("GET /metrics", m)
 	mux.Handle("GET /", ui(o.UI))

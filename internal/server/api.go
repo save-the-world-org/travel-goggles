@@ -47,6 +47,13 @@ type GateNotFound struct {
 	Suggestions []string `json:"suggestions" doc:"The closest gate names the airport has."`
 }
 
+// Features are the release flags the UI shows or hides behaviour by. They carry no traveler data.
+type Features struct {
+	TripCard bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
+}
+
+type featuresOutput struct{ Body Features }
+
 type listAirportsOutput struct {
 	Body struct {
 		Items []AirportSummary `json:"items"`
@@ -79,13 +86,20 @@ func place(n airports.Node) Place {
 }
 
 // Register adds the /v1 operations to api.
-func Register(api huma.API, all map[string]*airports.Airport) {
+func Register(api huma.API, all map[string]*airports.Airport, f Features) {
 	lookup := func(code string) (*airports.Airport, error) {
 		if a := all[strings.ToUpper(code)]; a != nil {
 			return a, nil
 		}
 		return nil, huma.Error404NotFound(fmt.Sprintf("airport %s is not covered; GET /v1/airports lists those that are", code))
 	}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-features", Method: http.MethodGet, Path: "/v1/features",
+		Summary: "Get the release flags that are on",
+	}, func(ctx context.Context, _ *struct{}) (*featuresOutput, error) {
+		return &featuresOutput{Body: f}, nil
+	})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "list-airports", Method: http.MethodGet, Path: "/v1/airports",
