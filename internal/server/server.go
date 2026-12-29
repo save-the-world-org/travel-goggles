@@ -26,21 +26,23 @@ type Options struct {
 	Log *slog.Logger
 	// Features are the release flags the UI reads from GET /v1/features.
 	Features Features
+	// OpenMap serves the airports' real maps while Features.OpenMap is on.
+	OpenMap OpenMap
 }
 
 // NewAPI answers the huma API on mux, with the /v1 operations registered.
-func NewAPI(mux *http.ServeMux, version string, all map[string]*airports.Airport, f Features) huma.API {
+func NewAPI(mux *http.ServeMux, version string, all map[string]*airports.Airport, f Features, maps OpenMap) huma.API {
 	cfg := huma.DefaultConfig("Travel Goggles", version)
 	cfg.DocsPath = ""
 	api := humago.New(mux, cfg)
-	Register(api, all, f)
+	Register(api, all, f, maps)
 	return api
 }
 
 // New answers the service's handler: the /v1 API, /metrics and the UI at /.
 func New(o Options, all map[string]*airports.Airport) http.Handler {
 	mux := http.NewServeMux()
-	NewAPI(mux, o.Version, all, o.Features)
+	NewAPI(mux, o.Version, all, o.Features, o.OpenMap)
 	m := &metrics{version: o.Version, requests: map[string]int{}}
 	mux.Handle("GET /metrics", m)
 	mux.Handle("GET /", ui(o.UI))

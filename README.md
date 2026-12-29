@@ -39,6 +39,8 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `MEMORY_LIMIT` | none    | The container's memory limit in bytes; the binary sets GOMEMLIMIT to 90%. |
 | `ZONE`         | empty   | The zone's name, written on every request's log line.                  |
 | `TRIP_CARD`    | `false` | Release flag: the trip card (departure time, confirmation code, check-in and boarding countdowns, the boarding line on directions). What the traveler types stays in the glasses' storage and never reaches the server. Retire by 2027-03-31. |
+| `OPEN_MAP`     | `false` | Release flag: draw the airport's real terminal outlines and gates from OpenStreetMap under the route, credited on screen; the schematic when they can't be fetched or lined up (the log says why). Retire by 2027-04-30. |
+| `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API the real map is fetched from, while `OPEN_MAP` is on. |
 
 ## How it ships
 
@@ -54,4 +56,6 @@ Goggles from the glasses' apps.
 ## Airport data
 
 `internal/airports/data/iad.json` is a schematic of IAD traced by hand, not surveyed, and AeroTrain ride times are
-estimates; both say so in the file. Nothing a traveler types is stored.
+estimates; both say so in the file. Nothing a traveler types is stored. With `OPEN_MAP` on, the map's outlines come
+from OpenStreetMap (© OpenStreetMap contributors, ODbL), fetched by the server, kept in memory for a day and never
+written to disk; the route still follows the schematic's walkways.
