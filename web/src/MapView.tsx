@@ -5,8 +5,9 @@ type Leg = components['schemas']['Leg']
 type Pt = number[] | null
 
 // MapView draws the terminal and concourses and the route as plain SVG, in metres from the airport's centre point
-// (y up, so it is flipped). Walking legs are solid, train legs dashed.
-export function MapView({ outlines, legs }: { outlines: Outline[]; legs: Leg[] }) {
+// (y up, so it is flipped). Walking legs are solid, train legs dashed. gates, from OpenStreetMap, are small dim dots.
+// Nothing is filled light: on the see-through display a light area hides the world behind it.
+export function MapView({ outlines, legs, gates = [] }: { outlines: Outline[]; legs: Leg[]; gates?: Pt[] }) {
   const pts = (list: Pt[] | null | undefined): [number, number][] =>
     (list ?? []).filter((p): p is number[] => !!p && p.length >= 2).map((p) => [p[0], -p[1]])
   const all = [...outlines.flatMap((o) => pts(o.points)), ...legs.flatMap((l) => pts(l.path))]
@@ -30,14 +31,18 @@ export function MapView({ outlines, legs }: { outlines: Outline[]; legs: Leg[] }
       viewBox={`${minX} ${minY} ${w} ${h}`}
       className="h-[260px] w-full"
     >
-      {outlines.map((o) => (
+      {outlines.map((o, i) => (
         <polygon
-          key={o.name}
+          key={i}
+          data-testid="outline"
           points={line(pts(o.points))}
           className="fill-none stroke-dim"
           strokeWidth={1.5}
           vectorEffect="non-scaling-stroke"
         />
+      ))}
+      {pts(gates).map((g, i) => (
+        <circle key={i} data-testid="map-gate" cx={g[0]} cy={g[1]} r={h / 150} className="fill-dim" />
       ))}
       {legs.map((l, i) => (
         <polyline

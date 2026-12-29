@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/osmmap"
 	"github.com/save-the-world-org/travel-goggles/internal/route"
 )
 
@@ -38,7 +39,15 @@ type AirportDetail struct {
 	Source      string             `json:"source" doc:"Where the map and walkways come from."`
 	TrainSource string             `json:"trainSource" doc:"Where the train ride times come from."`
 	Outlines    []airports.Outline `json:"outlines" doc:"Building footprints, in metres from the airport's centre point."`
+	MapSource   string             `json:"mapSource" enum:"schematic,openstreetmap" doc:"Where the outlines come from: the hand-traced schematic, or OpenStreetMap lined up with it (OPEN_MAP)."`
+	MapCredit   string             `json:"mapCredit,omitempty" doc:"The credit to show with the map, when its data asks for one." example:"© OpenStreetMap contributors"`
+	MapGates    []airports.Point   `json:"mapGates,omitempty" doc:"Gates as OpenStreetMap places them, in metres from the airport's centre point."`
 	Places      []Place            `json:"places"`
+}
+
+// OpenMap answers an airport's real map, lined up with its schematic; osmmap.Source is one.
+type OpenMap interface {
+	Get(ctx context.Context, a *airports.Airport) (*osmmap.Map, error)
 }
 
 // GateNotFound is the problem detail of a gate the airport doesn't have, with the closest names.
@@ -50,6 +59,7 @@ type GateNotFound struct {
 // Features are the release flags the UI shows or hides behaviour by. They carry no traveler data.
 type Features struct {
 	TripCard bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
+	OpenMap  bool `json:"openMap" doc:"The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP)."`
 }
 
 type featuresOutput struct{ Body Features }
@@ -85,8 +95,8 @@ func place(n airports.Node) Place {
 	return Place{ID: n.ID, Name: n.Name, Kind: n.Kind, Area: n.Area, At: n.At}
 }
 
-// Register adds the /v1 operations to api.
-func Register(api huma.API, all map[string]*airports.Airport, f Features) {
+// Register adds the /v1 operations to api. maps serves the real map while f.OpenMap is on; nil leaves the schematic.
+func Register(api huma.API, all map[string]*airports.Airport, f Features, maps OpenMap) {
 	lookup := func(code string) (*airports.Airport, error) {
 		if a := all[strings.ToUpper(code)]; a != nil {
 			return a, nil
@@ -124,8 +134,15 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features) {
 		}
 		out := &airportOutput{Body: AirportDetail{
 			AirportSummary: AirportSummary{a.Code, a.Name, a.City},
-			Source:         a.Source, TrainSource: a.TrainSource, Outlines: a.Outlines, Places: []Place{},
+			Source:         a.Source, TrainSource: a.TrainSource, Outlines: a.Outlines, MapSource: "schematic", Places: []Place{},
 		}}
+		// When the real map cannot be had, the schematic stays; osmmap logs why.
+		if f.OpenMap && maps != nil {
+			if m, err := maps.Get(ctx, a); err == nil {
+				out.Body.Outlines, out.Body.MapGates = m.Outlines, m.Gates
+				out.Body.MapSource, out.Body.MapCredit = "openstreetmap", osmmap.Credit
+			}
+		}
 		for _, n := range a.Places() {
 			out.Body.Places = append(out.Body.Places, place(n))
 		}

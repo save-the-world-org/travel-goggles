@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useClient, type Place } from './api/client'
+import { useClient, useFeatures, type Place } from './api/client'
 import { distance, minutes, UNKNOWN } from './format'
 import { MapView } from './MapView'
 import { Screen } from './Screen'
@@ -32,10 +32,14 @@ export function Directions(props: { airport: string; from: Place; to: Place; dep
   const r = route.data
   const legs = r?.legs ?? []
   const back = useFocusOnMount<HTMLButtonElement>()
+  // The real map, behind OPEN_MAP; the server falls back to the schematic when OpenStreetMap can't be had.
+  const { openMap } = useFeatures()
+  const real = openMap && detail.data?.mapSource === 'openstreetmap'
 
   return (
     <Screen title={`To ${to.name}`}>
-      <MapView outlines={detail.data?.outlines ?? []} legs={legs} />
+      <MapView outlines={detail.data?.outlines ?? []} legs={legs} gates={real ? (detail.data?.mapGates ?? []) : []} />
+      {real && detail.data?.mapCredit && <p className="text-dim -mt-2 text-xs">{detail.data.mapCredit}</p>}
       {route.isError && <p role="alert">{route.error.message}</p>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-lg">
         <dt className="text-dim">On foot</dt>
@@ -57,7 +61,10 @@ export function Directions(props: { airport: string; from: Place; to: Place; dep
       <button type="button" className="choice mt-auto" ref={back} onClick={() => history.back()}>
         Back
       </button>
-      <p className="text-dim text-xs">From {from.name}. Map is a schematic, not surveyed; times assume 1.3 m/s.</p>
+      <p className="text-dim text-xs">
+        From {from.name}.{' '}
+        {real ? 'Map from OpenStreetMap; route drawn on it' : 'Map is a schematic, not surveyed'}; times assume 1.3 m/s.
+      </p>
     </Screen>
   )
 }
