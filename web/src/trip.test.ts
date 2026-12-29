@@ -10,7 +10,9 @@ import {
   parseDeparture,
   saveTrip,
   timeLeft,
+  useNow,
 } from './trip'
+import { act, renderHook } from '@testing-library/preact'
 import { clock, countdown } from './format'
 
 const at = (hhmm: string, day = 29) => {
@@ -77,6 +79,26 @@ describe('trip input', () => {
     ['soon', null],
   ])('parseDeparture(%j) is %s', (typed, want) => {
     expect(parseDeparture(typed)).toBe(want)
+  })
+})
+
+describe('useNow', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('moves on at the start of each minute', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 29, 12, 25, 40))
+    const { result, unmount } = renderHook(() => useNow())
+    expect(clock(result.current)).toBe('12:25')
+    act(() => {
+      vi.advanceTimersByTime(21_000)
+    })
+    expect(clock(result.current)).toBe('12:26')
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(clock(result.current)).toBe('12:27')
+    unmount()
   })
 })
 
