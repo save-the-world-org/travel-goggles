@@ -7,6 +7,7 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 
 - `cmd/travel-goggles`: the binary. No arguments serves on `$PORT`; `openapi` prints the API's description.
 - `internal/airports`: the airports' walking data (`data/*.json`, embedded), gate lookup and suggestions.
+- `internal/pairing`: the in-memory relay of a phone's position to the glasses it is paired with.
 - `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps.
 - `internal/server`: the huma API on `net/http`'s ServeMux, `/metrics`, request logs, and the embedded UI at `/`.
 - `web/`: the glasses' UI, React and TypeScript (strict) on `preact/compat`, Vite, Tailwind (tokens in
@@ -44,6 +45,9 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 
 - `TRIP_CARD`: the trip card and the boarding line on directions. The departure time and code live only in the
   glasses' `localStorage` (`src/trip.ts`). Retire by 2027-03-31, two weeks after it is on in production.
+- `PHONE_LOCATION`: *Use my phone's location* on the airport screen (`src/PhoneLocation.tsx`), the phone page
+  (`phone.html`, `src/phone/`) and the `/v1/pairings` relay (`internal/pairing`, memory only; never log a position
+  or token). Retire by 2027-04-30, two weeks after it is on in production.
 
 ## Likes and dislikes
 

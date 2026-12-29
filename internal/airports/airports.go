@@ -66,17 +66,36 @@ type gateRow struct {
 	To     string `json:"to"`
 }
 
+// LatLon is a point on the Earth in degrees.
+type LatLon struct {
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+}
+
+// DistanceKm is the great-circle (haversine) distance between a and b, in kilometres.
+func DistanceKm(a, b LatLon) float64 {
+	const earthKm = 6371.0088
+	rad := func(d float64) float64 { return d * math.Pi / 180 }
+	dLat, dLon := rad(b.Lat-a.Lat), rad(b.Lon-a.Lon)
+	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(rad(a.Lat))*math.Cos(rad(b.Lat))*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 2 * earthKm * math.Asin(math.Min(1, math.Sqrt(h)))
+}
+
 // Airport is one airport's map and walkway graph.
 type Airport struct {
-	Code        string    `json:"code"`
-	Name        string    `json:"name"`
-	City        string    `json:"city"`
-	Source      string    `json:"source"`
-	TrainSource string    `json:"trainSource"`
-	Outlines    []Outline `json:"outlines"`
-	Nodes       []Node    `json:"nodes"`
-	Edges       []Edge    `json:"edges"`
-	GateRows    []gateRow `json:"gateRows"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	City string `json:"city"`
+	// Location is the airport's published reference point, which sorts airports by distance; LocationSource says
+	// where it comes from.
+	Location       LatLon    `json:"location"`
+	LocationSource string    `json:"locationSource"`
+	Source         string    `json:"source"`
+	TrainSource    string    `json:"trainSource"`
+	Outlines       []Outline `json:"outlines"`
+	Nodes          []Node    `json:"nodes"`
+	Edges          []Edge    `json:"edges"`
+	GateRows       []gateRow `json:"gateRows"`
 
 	byID map[string]*Node
 }
@@ -187,6 +206,11 @@ func parse(b []byte) (*Airport, error) {
 	var a Airport
 	if err := json.Unmarshal(b, &a); err != nil {
 		return nil, err
+	}
+	if l := a.Location; l == (LatLon{}) || a.LocationSource == "" {
+		return nil, fmt.Errorf("airport %s has no location and its source", a.Code)
+	} else if l.Lat < -90 || l.Lat > 90 || l.Lon < -180 || l.Lon > 180 {
+		return nil, fmt.Errorf("airport %s location %v is out of range", a.Code, l)
 	}
 	a.byID = map[string]*Node{}
 	for i := range a.Nodes {

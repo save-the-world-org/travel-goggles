@@ -18,7 +18,8 @@ export default defineConfig({
     },
   },
   // dist/.gitkeep keeps the directory for the Go embed; prebuild clears the old assets instead.
-  build: { emptyOutDir: false },
+  // phone.html, the page a phone shares its location from, is its own entry so the glasses' first load is unchanged.
+  build: { emptyOutDir: false, rollupOptions: { input: ['index.html', 'phone.html'] } },
   server: { proxy: { '/v1': 'http://localhost:8080' } },
   // Inline TanStack Query in tests so its React imports take the Preact aliases too.
   test: { environment: 'jsdom', server: { deps: { inline: ['@tanstack/react-query'] } } },

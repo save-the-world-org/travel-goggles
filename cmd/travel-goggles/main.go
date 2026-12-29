@@ -93,11 +93,13 @@ func run(args []string, log *slog.Logger) error {
 // features reads the release flags, each off unless its variable parses as true. They are read here and nowhere
 // else.
 //
-//	TRIP_CARD  the trip card on the glasses; retire by 2027-03-31, two weeks after it is on in production
+//	TRIP_CARD       the trip card on the glasses; retire by 2027-03-31, two weeks after it is on in production
+//	PHONE_LOCATION  sharing the phone's location with the glasses; retire by 2027-04-30, two weeks after it is on in
+//	                production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
 		return err == nil && v
 	}
-	return server.Features{TripCard: on("TRIP_CARD")}
+	return server.Features{TripCard: on("TRIP_CARD"), PhoneLocation: on("PHONE_LOCATION")}
 }

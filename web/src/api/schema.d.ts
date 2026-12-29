@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the airports the app covers */
+        /**
+         * List the airports the app covers
+         * @description In order of code, or nearest first with each one's distance when lat and lon are given.
+         */
         get: operations["list-airports"];
         put?: never;
         post?: never;
@@ -95,6 +98,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/pairing/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the position the paired phone shares
+         * @description Needs the pairing's token in X-Pairing-Token, never in the address. Answers 401 for a missing or unknown token and 404 while no fresh position is shared.
+         */
+        get: operations["get-pairing-position"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a pairing the phone can share its location through
+         * @description Answers 503 when too many pairings are open. Nothing is stored: a restart forgets every pairing.
+         */
+        post: operations["create-pairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pairings/{code}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Share the phone's position with the paired glasses
+         * @description The position is held in memory only and expires 2 minutes after the last one sent.
+         */
+        put: operations["put-pairing-position"];
+        post?: never;
+        /** Stop sharing the phone's position */
+        delete: operations["delete-pairing-position"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -119,14 +183,6 @@ export interface components {
             source: string;
             /** @description Where the train ride times come from. */
             trainSource: string;
-        };
-        AirportSummary: {
-            /** @example Dulles, Virginia */
-            city: string;
-            /** @example IAD */
-            code: string;
-            /** @example Washington Dulles International */
-            name: string;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -182,6 +238,8 @@ export interface components {
              * @example https://example.com/schemas/Features.json
              */
             readonly $schema?: string;
+            /** @description Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION). */
+            phoneLocation: boolean;
             /** @description The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD). */
             tripCard: boolean;
         };
@@ -251,7 +309,40 @@ export interface components {
              * @example https://example.com/schemas/ListAirportsOutputBody.json
              */
             readonly $schema?: string;
-            items: components["schemas"]["AirportSummary"][] | null;
+            items: components["schemas"]["NearAirport"][] | null;
+        };
+        NearAirport: {
+            /** @example Dulles, Virginia */
+            city: string;
+            /** @example IAD */
+            code: string;
+            /**
+             * Format: double
+             * @description Great-circle distance from lat and lon to the airport's reference point, to 0.1 km. Only when lat and lon are given.
+             */
+            distanceKm?: number;
+            /** @example Washington Dulles International */
+            name: string;
+        };
+        NewPairing: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/NewPairing.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description Six characters the glasses show and the phone types. It lets the phone send a position, never read one.
+             * @example K7M3QX
+             */
+            code: string;
+            /**
+             * Format: date-time
+             * @description When the pairing expires unless it is used; each use moves this 15 minutes on.
+             */
+            expiresAt: string;
+            /** @description The secret only the glasses hold, sent in X-Pairing-Token to read the position. */
+            token: string;
         };
         Outline: {
             name: string;
@@ -274,6 +365,30 @@ export interface components {
             kind: "gate" | "checkpoint" | "station";
             /** @example Gate B41 */
             name: string;
+        };
+        PutPositionInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PutPositionInputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: double
+             * @description Radius of uncertainty in metres.
+             * @example 12
+             */
+            accuracy: number;
+            /**
+             * Format: double
+             * @example 38.9531
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @example -77.4565
+             */
+            lon: number;
         };
         Route: {
             /**
@@ -314,6 +429,35 @@ export interface components {
              */
             walkMinutes: number;
         };
+        SharedPosition: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SharedPosition.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: double
+             * @description Radius of uncertainty in metres, as the phone reports it.
+             * @example 12
+             */
+            accuracy: number;
+            /**
+             * Format: date-time
+             * @description When the phone sent it. It expires 2 minutes later.
+             */
+            at: string;
+            /**
+             * Format: double
+             * @example 38.9531
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @example -77.4565
+             */
+            lon: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -325,7 +469,12 @@ export type $defs = Record<string, never>;
 export interface operations {
     "list-airports": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Latitude to sort the airports by distance from; give it with lon. */
+                lat?: number;
+                /** @description Longitude to sort the airports by distance from; give it with lat. */
+                lon?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -468,6 +617,129 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Features"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-pairing-position": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The token the glasses got when they made the pairing. */
+                "X-Pairing-Token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPosition"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-pairing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewPairing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-pairing-position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutPositionInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-pairing-position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

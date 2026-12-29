@@ -1,14 +1,22 @@
-import { useQuery } from '@tanstack/react-query'
-import { useClient } from './api/client'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useClient, useFeatures } from './api/client'
 import { Screen } from './Screen'
 import { useFocusOnMount } from './focus'
+import { PhonePanel, usePhoneLocation } from './PhoneLocation'
+
+// Rounded to about 100 m, so a phone moving inside the terminal doesn't reload the list on every poll.
+const near = (deg: number) => Math.round(deg * 1000) / 1000
 
 export function AirportStep({ onChoose }: { onChoose: (code: string) => void }) {
   const client = useClient()
+  const { phoneLocation } = useFeatures()
+  const phone = usePhoneLocation()
+  const at = phone.position && !phone.expired ? { lat: near(phone.position.lat), lon: near(phone.position.lon) } : null
   const airports = useQuery({
-    queryKey: ['airports'],
+    queryKey: ['airports', at?.lat, at?.lon],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const { data, error } = await client.GET('/v1/airports')
+      const { data, error } = await client.GET('/v1/airports', at ? { params: { query: at } } : {})
       if (error) throw new Error(error.detail ?? 'Could not load the airports')
       return data.items ?? []
     },
@@ -30,10 +38,20 @@ export function AirportStep({ onChoose }: { onChoose: (code: string) => void }) 
             >
               <span className="text-2xl font-bold">{a.code}</span>
               <span className="text-dim ml-3">{a.name}</span>
+              {at && <span className="ml-3">{a.distanceKm == null ? '—' : `${a.distanceKm.toFixed(1)} km`}</span>}
             </button>
           </li>
         ))}
       </ul>
+      {phoneLocation && phone.pairing && (
+        <PhonePanel code={phone.pairing.code} on={!!at} expired={phone.expired} />
+      )}
+      {phoneLocation && (!phone.pairing || phone.expired) && (
+        <button type="button" className="choice" onClick={() => void phone.pair()}>
+          Use my phone's location
+        </button>
+      )}
+      {phone.error && <p role="alert">{phone.error}</p>}
     </Screen>
   )
 }

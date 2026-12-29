@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/pairing"
 )
 
 // Options configure the handler.
@@ -28,12 +29,12 @@ type Options struct {
 	Features Features
 }
 
-// NewAPI answers the huma API on mux, with the /v1 operations registered.
+// NewAPI answers the huma API on mux, with the /v1 operations registered and an empty in-memory pairing relay.
 func NewAPI(mux *http.ServeMux, version string, all map[string]*airports.Airport, f Features) huma.API {
 	cfg := huma.DefaultConfig("Travel Goggles", version)
 	cfg.DocsPath = ""
 	api := humago.New(mux, cfg)
-	Register(api, all, f)
+	Register(api, all, f, pairing.New(time.Now))
 	return api
 }
 

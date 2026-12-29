@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"reflect"
 	"sort"
@@ -13,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/pairing"
 	"github.com/save-the-world-org/travel-goggles/internal/route"
 )
 
@@ -21,6 +23,12 @@ type AirportSummary struct {
 	Code string `json:"code" example:"IAD"`
 	Name string `json:"name" example:"Washington Dulles International"`
 	City string `json:"city" example:"Dulles, Virginia"`
+}
+
+// NearAirport is an airport in a list sorted by distance from a given point.
+type NearAirport struct {
+	AirportSummary
+	DistanceKm *float64 `json:"distanceKm,omitempty" doc:"Great-circle distance from lat and lon to the airport's reference point, to 0.1 km. Only when lat and lon are given."`
 }
 
 // Place is a point a traveler can pick: a gate, a security checkpoint or an AeroTrain station.
@@ -49,14 +57,32 @@ type GateNotFound struct {
 
 // Features are the release flags the UI shows or hides behaviour by. They carry no traveler data.
 type Features struct {
-	TripCard bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
+	TripCard      bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
+	PhoneLocation bool `json:"phoneLocation" doc:"Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION)."`
 }
 
 type featuresOutput struct{ Body Features }
 
+type listAirportsInput struct {
+	Lat  float64 `query:"lat" minimum:"-90" maximum:"90" doc:"Latitude to sort the airports by distance from; give it with lon." example:"38.9531"`
+	Lon  float64 `query:"lon" minimum:"-180" maximum:"180" doc:"Longitude to sort the airports by distance from; give it with lat." example:"-77.4565"`
+	near bool
+}
+
+// Resolve tells a point given from none, and refuses half of one.
+func (in *listAirportsInput) Resolve(ctx huma.Context) []error {
+	u := ctx.URL()
+	q := u.Query()
+	if q.Has("lat") != q.Has("lon") {
+		return []error{&huma.ErrorDetail{Message: "give lat and lon together, or neither", Location: "query.lat", Value: q.Get("lat")}}
+	}
+	in.near = q.Has("lat")
+	return nil
+}
+
 type listAirportsOutput struct {
 	Body struct {
-		Items []AirportSummary `json:"items"`
+		Items []NearAirport `json:"items"`
 	}
 }
 
@@ -85,8 +111,10 @@ func place(n airports.Node) Place {
 	return Place{ID: n.ID, Name: n.Name, Kind: n.Kind, Area: n.Area, At: n.At}
 }
 
-// Register adds the /v1 operations to api.
-func Register(api huma.API, all map[string]*airports.Airport, f Features) {
+// Register adds the /v1 operations to api, with pairings relayed through store.
+func Register(api huma.API, all map[string]*airports.Airport, f Features, store *pairing.Store) {
+	registerPairings(api, f.PhoneLocation, store)
+
 	lookup := func(code string) (*airports.Airport, error) {
 		if a := all[strings.ToUpper(code)]; a != nil {
 			return a, nil
@@ -103,14 +131,26 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "list-airports", Method: http.MethodGet, Path: "/v1/airports",
-		Summary: "List the airports the app covers",
-	}, func(ctx context.Context, _ *struct{}) (*listAirportsOutput, error) {
+		Summary:     "List the airports the app covers",
+		Description: "In order of code, or nearest first with each one's distance when lat and lon are given.",
+	}, func(ctx context.Context, in *listAirportsInput) (*listAirportsOutput, error) {
 		out := &listAirportsOutput{}
-		out.Body.Items = []AirportSummary{}
+		out.Body.Items = []NearAirport{}
 		for _, a := range all {
-			out.Body.Items = append(out.Body.Items, AirportSummary{a.Code, a.Name, a.City})
+			n := NearAirport{AirportSummary: AirportSummary{a.Code, a.Name, a.City}}
+			if in.near {
+				d := math.Round(airports.DistanceKm(airports.LatLon{Lat: in.Lat, Lon: in.Lon}, a.Location)*10) / 10
+				n.DistanceKm = &d
+			}
+			out.Body.Items = append(out.Body.Items, n)
 		}
-		sort.Slice(out.Body.Items, func(i, j int) bool { return out.Body.Items[i].Code < out.Body.Items[j].Code })
+		items := out.Body.Items
+		sort.Slice(items, func(i, j int) bool {
+			if in.near && *items[i].DistanceKm != *items[j].DistanceKm {
+				return *items[i].DistanceKm < *items[j].DistanceKm
+			}
+			return items[i].Code < items[j].Code
+		})
 		return out, nil
 	})
 

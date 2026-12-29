@@ -50,26 +50,6 @@ components:
         - name
         - city
       type: object
-    AirportSummary:
-      additionalProperties: false
-      properties:
-        city:
-          examples:
-            - Dulles, Virginia
-          type: string
-        code:
-          examples:
-            - IAD
-          type: string
-        name:
-          examples:
-            - Washington Dulles International
-          type: string
-      required:
-        - code
-        - name
-        - city
-      type: object
     ErrorDetail:
       additionalProperties: false
       properties:
@@ -139,11 +119,15 @@ components:
           format: uri
           readOnly: true
           type: string
+        phoneLocation:
+          description: Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION).
+          type: boolean
         tripCard:
           description: "The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."
           type: boolean
       required:
         - tripCard
+        - phoneLocation
       type: object
     GateNotFound:
       additionalProperties: false
@@ -250,12 +234,63 @@ components:
           type: string
         items:
           items:
-            $ref: "#/components/schemas/AirportSummary"
+            $ref: "#/components/schemas/NearAirport"
           type:
             - array
             - "null"
       required:
         - items
+      type: object
+    NearAirport:
+      additionalProperties: false
+      properties:
+        city:
+          examples:
+            - Dulles, Virginia
+          type: string
+        code:
+          examples:
+            - IAD
+          type: string
+        distanceKm:
+          description: Great-circle distance from lat and lon to the airport's reference point, to 0.1 km. Only when lat and lon are given.
+          format: double
+          type: number
+        name:
+          examples:
+            - Washington Dulles International
+          type: string
+      required:
+        - code
+        - name
+        - city
+      type: object
+    NewPairing:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/NewPairing.json
+          format: uri
+          readOnly: true
+          type: string
+        code:
+          description: Six characters the glasses show and the phone types. It lets the phone send a position, never read one.
+          examples:
+            - K7M3QX
+          type: string
+        expiresAt:
+          description: When the pairing expires unless it is used; each use moves this 15 minutes on.
+          format: date-time
+          type: string
+        token:
+          description: The secret only the glasses hold, sent in X-Pairing-Token to read the position.
+          type: string
+      required:
+        - code
+        - token
+        - expiresAt
       type: object
     Outline:
       additionalProperties: false
@@ -324,6 +359,43 @@ components:
         - area
         - at
       type: object
+    PutPositionInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/PutPositionInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        accuracy:
+          description: Radius of uncertainty in metres.
+          examples:
+            - 12
+          format: double
+          maximum: 100000
+          minimum: 0
+          type: number
+        lat:
+          examples:
+            - 38.9531
+          format: double
+          maximum: 90
+          minimum: -90
+          type: number
+        lon:
+          examples:
+            - -77.4565
+          format: double
+          maximum: 180
+          minimum: -180
+          type: number
+      required:
+        - lat
+        - lon
+        - accuracy
+      type: object
     Route:
       additionalProperties: false
       properties:
@@ -377,6 +449,48 @@ components:
         - minutes
         - legs
       type: object
+    SharedPosition:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SharedPosition.json
+          format: uri
+          readOnly: true
+          type: string
+        accuracy:
+          description: Radius of uncertainty in metres, as the phone reports it.
+          examples:
+            - 12
+          format: double
+          maximum: 100000
+          minimum: 0
+          type: number
+        at:
+          description: When the phone sent it. It expires 2 minutes later.
+          format: date-time
+          type: string
+        lat:
+          examples:
+            - 38.9531
+          format: double
+          maximum: 90
+          minimum: -90
+          type: number
+        lon:
+          examples:
+            - -77.4565
+          format: double
+          maximum: 180
+          minimum: -180
+          type: number
+      required:
+        - lat
+        - lon
+        - accuracy
+        - at
+      type: object
 info:
   title: Travel Goggles
   version: dev
@@ -384,7 +498,33 @@ openapi: 3.1.0
 paths:
   /v1/airports:
     get:
+      description: In order of code, or nearest first with each one's distance when lat and lon are given.
       operationId: list-airports
+      parameters:
+        - description: Latitude to sort the airports by distance from; give it with lon.
+          explode: false
+          in: query
+          name: lat
+          schema:
+            description: Latitude to sort the airports by distance from; give it with lon.
+            examples:
+              - 38.9531
+            format: double
+            maximum: 90
+            minimum: -90
+            type: number
+        - description: Longitude to sort the airports by distance from; give it with lat.
+          explode: false
+          in: query
+          name: lon
+          schema:
+            description: Longitude to sort the airports by distance from; give it with lat.
+            examples:
+              - -77.4565
+            format: double
+            maximum: 180
+            minimum: -180
+            type: number
       responses:
         "200":
           content:
@@ -520,3 +660,94 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get the release flags that are on
+  /v1/pairing/position:
+    get:
+      description: Needs the pairing's token in X-Pairing-Token, never in the address. Answers 401 for a missing or unknown token and 404 while no fresh position is shared.
+      operationId: get-pairing-position
+      parameters:
+        - description: The token the glasses got when they made the pairing.
+          in: header
+          name: X-Pairing-Token
+          schema:
+            description: The token the glasses got when they made the pairing.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedPosition"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read the position the paired phone shares
+  /v1/pairings:
+    post:
+      description: "Answers 503 when too many pairings are open. Nothing is stored: a restart forgets every pairing."
+      operationId: create-pairing
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewPairing"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Make a pairing the phone can share its location through
+  /v1/pairings/{code}/position:
+    delete:
+      operationId: delete-pairing-position
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            examples:
+              - K7M3QX
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Stop sharing the phone's position
+    put:
+      description: The position is held in memory only and expires 2 minutes after the last one sent.
+      operationId: put-pairing-position
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            examples:
+              - K7M3QX
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutPositionInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Share the phone's position with the paired glasses
