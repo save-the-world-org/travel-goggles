@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import createClient from 'openapi-fetch'
 import type { components, paths } from './schema'
 
@@ -20,4 +21,21 @@ export function useClient(): Client {
   const c = useContext(ClientContext)
   if (!c) throw new Error('ClientContext is not provided')
   return c
+}
+
+export type Features = components['schemas']['Features']
+
+// useFeatures answers the release flags. Until they load, or when they cannot, every flag is off.
+export function useFeatures(): Features {
+  const client = useClient()
+  const q = useQuery({
+    queryKey: ['features'],
+    queryFn: async () => {
+      const { data, error } = await client.GET('/v1/features')
+      if (!data) throw new Error(error?.detail ?? 'Could not load the features')
+      return data
+    },
+    staleTime: Infinity,
+  })
+  return { tripCard: q.data?.tripCard === true }
 }

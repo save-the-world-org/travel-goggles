@@ -24,7 +24,7 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
   focus; Enter fires `click`. Don't handle keys yourself. Each screen focuses its first control
   (`src/focus.ts`).
 - Back is `history.back()`. The host allows five history entries: push at most one per screen. The screens are
-  airport, gate (with the starting point) and directions.
+  airport, gate (with the starting point), directions and trip (behind `TRIP_CARD`, reached from the gate step).
 - `<meta name="mrbd-web-app-capable" content="yes">` and `application-name` stay in `web/index.html`;
   `web/public/.well-known/meta-wearables-manifest.json` gives the glasses the name, icon and colour.
 - Keep the first load under 300 KB and 15 requests; `web/scripts/size-check.mjs` fails the build past them.
@@ -39,8 +39,11 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 
 ## Flags
 
-No rollout flags yet: this is the first version. Behaviour a later Change adds that a traveler can see ships behind
-an environment variable, off by default, read once in `cmd/travel-goggles`, and tested off and on.
+Behaviour a Change adds that a traveler can see ships behind an environment variable, off by default, read once in
+`cmd/travel-goggles` (`features`), reaching the UI through `GET /v1/features`, and tested off and on.
+
+- `TRIP_CARD`: the trip card and the boarding line on directions. The departure time and code live only in the
+  glasses' `localStorage` (`src/trip.ts`). Retire by 2027-03-31, two weeks after it is on in production.
 
 ## Likes and dislikes
 

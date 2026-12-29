@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from './App'
 import { ClientContext, newClient } from './api/client'
+import { clearTrip, loadTrip, saveTrip } from './trip'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -11,10 +12,15 @@ const json = (status: number, body: unknown) =>
 const east = { id: 'sec-east', name: 'Main Terminal security (East)', kind: 'checkpoint', area: 'Main Terminal', at: [110, 0] }
 const b41 = { id: 'gate-b41', name: 'Gate B41', kind: 'gate', area: 'Concourse B', at: [-309, 600] }
 
+// The TRIP_CARD flag, as GET /v1/features answers it.
+let tripCard = false
+
 // A stand-in for the API, answering as the Go service does.
 function api(req: Request): Response {
   const url = new URL(req.url)
   switch (url.pathname) {
+    case '/v1/features':
+      return json(200, { tripCard })
     case '/v1/airports':
       return json(200, { items: [{ code: 'IAD', name: 'Washington Dulles International', city: 'Dulles, Virginia' }] })
     case '/v1/airports/IAD':
@@ -117,5 +123,176 @@ describe('App', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByRole('heading', { name: 'Gate B41: from where?' })).toBeTruthy()
+  })
+})
+
+describe('Trip card', () => {
+  // Every request the app makes: its address, headers and body.
+  let sent: string[]
+
+  beforeEach(() => {
+    history.replaceState(null, '')
+    clearTrip()
+    tripCard = true
+    sent = []
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
+      sent.push([input.method, input.url, JSON.stringify([...input.headers]), await input.clone().text()].join(' '))
+      return api(input)
+    }))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 29, 12, 25))
+  })
+  afterEach(() => {
+    cleanup()
+    clearTrip()
+    tripCard = false
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  async function toGate(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await screen.findByRole('heading', { name: 'Gate B41: from where?' })
+    const first = await screen.findByRole('button', { name: east.name })
+    await waitFor(() => expect(document.activeElement).toBe(first))
+  }
+
+  // openTrip loads the app on the trip card, as a reload there does, once its first field has focus.
+  async function openTrip() {
+    history.replaceState({ screen: 'trip' }, '')
+    renderApp()
+    const departs = await screen.findByLabelText('Departs')
+    await waitFor(() => expect(document.activeElement).toBe(departs))
+  }
+
+  it('with TRIP_CARD off, shows no Trip button and no boarding line', async () => {
+    tripCard = false
+    saveTrip({ departure: '14:30', code: 'AB12CD' })
+    const user = userEvent.setup()
+    renderApp()
+    await toGate(user)
+    await waitFor(() => expect(sent.some((s) => s.includes('/v1/features'))).toBe(true))
+    expect(screen.queryByRole('button', { name: 'Trip' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: east.name }))
+    await screen.findByText('about 6 min')
+    expect(screen.queryByText('Boarding')).toBeNull()
+  })
+
+  it('shows check-in and boarding times with the time left, and the code in large type, by keyboard alone', async () => {
+    const user = userEvent.setup()
+    const push = vi.spyOn(history, 'pushState')
+    renderApp()
+    await toGate(user)
+    const trip = await screen.findByRole('button', { name: 'Trip' })
+    trip.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('heading', { name: 'Your trip' })).toBeTruthy()
+    const departs = screen.getByLabelText('Departs')
+    await waitFor(() => expect(document.activeElement).toBe(departs))
+
+    await user.keyboard('14:30')
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByLabelText('Code'))
+    await user.keyboard('ab12cd{Enter}')
+
+    expect(await screen.findByText('Check-in closes 13:30')).toBeTruthy()
+    expect(screen.getByText('in 1 h 5 min')).toBeTruthy()
+    expect(screen.getByText('Boarding starts 13:50')).toBeTruthy()
+    expect(screen.getByText('in 1 h 25 min')).toBeTruthy()
+    const code = screen.getByLabelText('Confirmation code')
+    expect(code.textContent).toBe('AB12CD')
+    expect(code.className).toContain('text-5xl')
+    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD' })
+
+    // Home, gate, trip: one history entry per screen; Back returns to the gate step.
+    expect(push).toHaveBeenCalledTimes(2)
+    push.mockRestore()
+    screen.getByRole('button', { name: 'Back' }).focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('heading', { name: 'Gate B41: from where?' })).toBeTruthy()
+  })
+
+  it('says closed and started once those times have passed', async () => {
+    vi.setSystemTime(new Date(2026, 11, 29, 14, 0))
+    saveTrip({ departure: '14:30', code: '' })
+    await openTrip()
+    expect(await screen.findByText('closed')).toBeTruthy()
+    expect(screen.getByText('started')).toBeTruthy()
+  })
+
+  it('refuses a code that is not 6 letters or digits, and saves nothing', async () => {
+    const user = userEvent.setup()
+    await openTrip()
+    await user.type(screen.getByLabelText('Code'), 'ab12c{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toContain('6 letters or digits')
+    expect(loadTrip()).toBeNull()
+    expect(screen.queryByLabelText('Confirmation code')).toBeNull()
+  })
+
+  it('keeps the trip after a reload, and Clear trip removes it for good', async () => {
+    const user = userEvent.setup()
+    await openTrip()
+    await user.type(screen.getByLabelText('Departs'), '14:30')
+    await user.type(screen.getByLabelText('Code'), 'ab12cd{Enter}')
+    await screen.findByLabelText('Confirmation code')
+
+    cleanup()
+    await openTrip()
+    expect((await screen.findByLabelText('Confirmation code')).textContent).toBe('AB12CD')
+    expect(screen.getByText('Check-in closes 13:30')).toBeTruthy()
+
+    screen.getByRole('button', { name: 'Clear trip' }).focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByLabelText('Confirmation code')).toBeNull())
+    cleanup()
+    await openTrip()
+    expect(screen.queryByLabelText('Confirmation code')).toBeNull()
+    expect(screen.queryByText(/Check-in closes/)).toBeNull()
+    expect(localStorage.getItem('travelGoggles.trip')).toBeNull()
+  })
+
+  it.each([
+    [new Date(2026, 11, 29, 13, 30), 'You reach the gate about 14 min before boarding'],
+    [new Date(2026, 11, 29, 13, 45), 'Boarding starts before you arrive'],
+  ])('at %s the directions say: %s, and no request carries the trip', async (now, verdict) => {
+    vi.setSystemTime(now)
+    saveTrip({ departure: '14:30', code: 'AB12CD' })
+    const user = userEvent.setup()
+    renderApp()
+    await toGate(user)
+    await user.click(screen.getByRole('button', { name: 'Trip' }))
+    expect(await screen.findByLabelText('Confirmation code')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(await screen.findByRole('button', { name: east.name }))
+    expect(await screen.findByText(verdict)).toBeTruthy()
+
+    expect(sent.length).toBeGreaterThan(0)
+    for (const s of sent) {
+      expect(s.toUpperCase()).not.toContain('AB12CD')
+      expect(s).not.toContain('14:30')
+      expect(s).not.toContain('14%3A30')
+    }
+  })
+
+  it('shows no boarding line without a departure, and — when the route time is unknown', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await toGate(user)
+    await user.click(screen.getByRole('button', { name: east.name }))
+    await screen.findByText('about 6 min')
+    expect(screen.queryByText('Boarding')).toBeNull()
+
+    cleanup()
+    history.replaceState(null, '')
+    saveTrip({ departure: '14:30', code: '' })
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) =>
+      new URL(input.url).pathname.endsWith('/route') ? json(422, { status: 422, detail: 'no walking route' }) : api(input)))
+    renderApp()
+    await toGate(user)
+    await user.click(screen.getByRole('button', { name: east.name }))
+    await screen.findByRole('alert')
+    expect(screen.getByText('Boarding')).toBeTruthy()
+    expect(screen.getAllByText('—')).toHaveLength(3)
   })
 })

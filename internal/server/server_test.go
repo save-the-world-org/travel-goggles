@@ -17,6 +17,11 @@ import (
 
 func handler(t *testing.T) http.Handler {
 	t.Helper()
+	return handlerWith(t, Features{})
+}
+
+func handlerWith(t *testing.T, f Features) http.Handler {
+	t.Helper()
 	all, err := airports.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +30,34 @@ func handler(t *testing.T) http.Handler {
 		"index.html": {Data: []byte(`<meta name="mrbd-web-app-capable" content="yes">`)},
 		".well-known/meta-wearables-manifest.json": {Data: []byte(`{"version":1,"name":"Travel Goggles"}`)},
 	}
-	return New(Options{Version: "test", UI: ui, Log: slog.New(slog.NewJSONHandler(io.Discard, nil))}, all)
+	return New(Options{Version: "test", UI: ui, Log: slog.New(slog.NewJSONHandler(io.Discard, nil)), Features: f}, all)
+}
+
+func TestFeatures(t *testing.T) {
+	tests := []struct {
+		name string
+		f    Features
+		want bool
+	}{
+		{"off by default", Features{}, false},
+		{"trip card on", Features{TripCard: true}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := get(t, handlerWith(t, tt.f), "/v1/features")
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+			t.Logf("GET /v1/features: %d %s", status, body)
+			var got Features
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.TripCard != tt.want {
+				t.Fatalf("body = %s, want tripCard %v", body, tt.want)
+			}
+		})
+	}
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, string) {
@@ -88,7 +120,7 @@ func TestOpenAPIMatchesCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := NewAPI(http.NewServeMux(), "dev", all).OpenAPI().YAML()
+	want, err := NewAPI(http.NewServeMux(), "dev", all, Features{}).OpenAPI().YAML()
 	if err != nil {
 		t.Fatal(err)
 	}
