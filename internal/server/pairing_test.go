@@ -125,6 +125,17 @@ func TestRequestLogHoldsNoPositionOrToken(t *testing.T) {
 	}
 }
 
+func TestCreatePairingAnswers503WhenFull(t *testing.T) {
+	h := handlerWith(t, Features{PhoneLocation: true})
+	for range 1000 {
+		pair(t, h)
+	}
+	status, body := do(t, h, http.MethodPost, "/v1/pairings", "", nil)
+	if status != http.StatusServiceUnavailable || !strings.Contains(body, "too many pairings") {
+		t.Fatalf("pairing 1001: %d %s, want 503 saying too many pairings", status, body)
+	}
+}
+
 func TestAirportsNearestFirst(t *testing.T) {
 	all := map[string]*airports.Airport{
 		"DFW": {Code: "DFW", Name: "Dallas Fort Worth International", City: "Dallas", Location: airports.LatLon{Lat: 32.8968, Lon: -97.0380}},
