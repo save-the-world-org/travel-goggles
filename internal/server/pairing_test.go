@@ -136,6 +136,16 @@ func TestCreatePairingAnswers503WhenFull(t *testing.T) {
 	}
 }
 
+// NaN passes the minimum and maximum checks, and a NaN distance cannot be written as JSON, so the handler panicked.
+func TestAirportsRejectNaN(t *testing.T) {
+	h := handler(t)
+	for _, q := range []string{"?lat=NaN&lon=0", "?lat=0&lon=nan", "?lat=Inf&lon=0"} {
+		if status, body := get(t, h, "/v1/airports"+q); status != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %s, want 422", q, status, body)
+		}
+	}
+}
+
 func TestAirportsNearestFirst(t *testing.T) {
 	all := map[string]*airports.Airport{
 		"DFW": {Code: "DFW", Name: "Dallas Fort Worth International", City: "Dallas", Location: airports.LatLon{Lat: 32.8968, Lon: -97.0380}},

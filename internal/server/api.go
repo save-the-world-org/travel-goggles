@@ -69,12 +69,15 @@ type listAirportsInput struct {
 	near bool
 }
 
-// Resolve tells a point given from none, and refuses half of one.
+// Resolve tells a point given from none, and refuses half of one, or NaN, which passes the range checks.
 func (in *listAirportsInput) Resolve(ctx huma.Context) []error {
 	u := ctx.URL()
 	q := u.Query()
 	if q.Has("lat") != q.Has("lon") {
 		return []error{&huma.ErrorDetail{Message: "give lat and lon together, or neither", Location: "query.lat", Value: q.Get("lat")}}
+	}
+	if math.IsNaN(in.Lat) || math.IsNaN(in.Lon) {
+		return []error{&huma.ErrorDetail{Message: "lat and lon must be numbers", Location: "query.lat"}}
 	}
 	in.near = q.Has("lat")
 	return nil
