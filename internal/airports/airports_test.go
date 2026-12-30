@@ -57,6 +57,63 @@ func TestPlaced(t *testing.T) {
 	}
 }
 
+// Placed moves checkpoints and stations too, but never a hub.
+func TestPlacedCheckpointsAndStations(t *testing.T) {
+	a := iad(t)
+	pos := map[string]Point{"sec-east": {125, -12}, "st-mt": {8, 82}, "mt-hub": {50, 50}}
+	p := a.Placed(pos, 1.25)
+	tests := []struct {
+		id   string
+		want Point
+	}{
+		{"sec-east", pos["sec-east"]},
+		{"st-mt", pos["st-mt"]},
+		{"mt-hub", a.Node("mt-hub").At},
+		{"sec-west", a.Node("sec-west").At},
+	}
+	for _, tt := range tests {
+		if got := p.Node(tt.id).At; got != tt.want {
+			t.Errorf("%s at %v, want %v", tt.id, got, tt.want)
+		}
+	}
+	if a.Node("sec-east").At != (Point{110, 0}) {
+		t.Errorf("the original's East security moved to %v", a.Node("sec-east").At)
+	}
+}
+
+// Every checkpoint and station of the airports carries a matcher, marked estimated.
+func TestOSMMatchers(t *testing.T) {
+	all, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for code, a := range all {
+		if !strings.Contains(a.OSMPlacesSource, "Estimated") {
+			t.Errorf("%s osmPlacesSource %q, want one marked estimated", code, a.OSMPlacesSource)
+		}
+		for _, n := range a.Places() {
+			if n.Kind != KindGate && n.OSM == nil {
+				t.Errorf("%s %s has no osm matcher", code, n.ID)
+			}
+		}
+	}
+	m := &OSMMatch{Tags: map[string]string{"railway": "station"}, Name: "main terminal"}
+	tests := []struct {
+		tags map[string]string
+		want bool
+	}{
+		{map[string]string{"railway": "station", "name": "AeroTrain Main Terminal"}, true},
+		{map[string]string{"railway": "station", "name": "Concourse B"}, false},
+		{map[string]string{"railway": "halt", "name": "Main Terminal"}, false},
+		{map[string]string{"name": "Main Terminal"}, false},
+	}
+	for _, tt := range tests {
+		if got := m.Matches(tt.tags); got != tt.want {
+			t.Errorf("Matches(%v) = %v, want %v", tt.tags, got, tt.want)
+		}
+	}
+}
+
 func TestGate(t *testing.T) {
 	a := iad(t)
 	tests := []struct {
@@ -277,6 +334,12 @@ func TestParseRejectsBadData(t *testing.T) {
 		"anchor past 90":     `{"code":"X",` + at + `"anchor":{"lat":95,"lon":2},"anchorSource":"s","nodes":[{"id":"a"}]}`,
 		"anchor past 360°":   `{"code":"X",` + at + `"anchor":{"lat":1,"lon":2,"rotationDeg":400},"anchorSource":"s","nodes":[{"id":"a"}]}`,
 		"anchor no source":   `{"code":"X",` + at + `"anchor":{"lat":1,"lon":2},"nodes":[{"id":"a"}]}`,
+		"osm on a hub":       `{"code":"X",` + at + `"osmPlacesSource":"s","nodes":[{"id":"a","osm":{"name":"Hub"}}]}`,
+		"osm on a gate":      `{"code":"X",` + at + `"osmPlacesSource":"s","nodes":[{"id":"a","kind":"gate","osm":{"name":"Gate"}}]}`,
+		"osm no source":      `{"code":"X",` + at + `"nodes":[{"id":"a","kind":"station","osm":{"name":"Main"}}]}`,
+		"osm matches all":    `{"code":"X",` + at + `"osmPlacesSource":"s","nodes":[{"id":"a","kind":"station","osm":{}}]}`,
+		"osm name quoted":    `{"code":"X",` + at + `"osmPlacesSource":"s","nodes":[{"id":"a","kind":"station","osm":{"name":"Main\""}}]}`,
+		"osm tag quoted":     `{"code":"X",` + at + `"osmPlacesSource":"s","nodes":[{"id":"a","kind":"station","osm":{"tags":{"railway":"st\"ation"},"name":"Main"}}]}`,
 	}
 	for name, in := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -288,6 +351,7 @@ func TestParseRejectsBadData(t *testing.T) {
 	for _, good := range []string{
 		`{"code":"X",` + at + `"nodes":[{"id":"a"}]}`,
 		`{"code":"X",` + at + `"trainName":"T","nodes":[{"id":"a"},{"id":"b"}],"edges":[{"from":"a","to":"b","train":true,"rideMinutes":2}]}`,
+		`{"code":"X",` + at + `"osmPlacesSource":"s","nodes":[{"id":"a","kind":"station","osm":{"tags":{"railway":"station"},"name":"Main Terminal"}}]}`,
 	} {
 		if _, err := parse([]byte(good)); err != nil {
 			t.Fatalf("parse rejected good data %s: %v", good, err)

@@ -264,6 +264,44 @@ func TestB41Placed(t *testing.T) {
 	}
 }
 
+// With East security and the Main Terminal and Concourse B stations placed too (OPEN_MAP_PLACES), the walk starts at
+// the placed checkpoint, boards and leaves the train at the placed stations, and measures that path in real metres.
+func TestSecEastPlaced(t *testing.T) {
+	a := iad(t)
+	pos := map[string]airports.Point{
+		"gate-b30": {-230, 640}, "gate-b41": {-330, 650},
+		"sec-east": {125, -12}, "st-mt": {6, 84}, "st-b": {-309, 656},
+	}
+	r, err := Find(a.Placed(pos, 1.25), "sec-east", "gate-b41")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walked, legs, feet float64
+	for _, l := range r.Legs {
+		if !l.Train {
+			walked += pathLength(l.Path) * 1.25
+			legs += l.Metres
+		}
+	}
+	for _, tn := range r.Turns {
+		feet += tn.Feet
+	}
+	t.Logf("placed: %.3f m, %.3f ft, %d legs, %d turns, turns add up to %.3f ft", r.WalkMetres, r.WalkFeet, len(r.Legs), len(r.Turns), feet)
+	if math.Abs(r.WalkMetres-372.423) > 0.001 || math.Abs(r.WalkFeet-1221.859) > 0.001 || len(r.Legs) != 3 || len(r.Turns) != 4 {
+		t.Errorf("route = %.3f m, %.3f ft, %d legs, %d turns; want 372.423 m, 1221.859 ft, 3 legs, 4 turns", r.WalkMetres, r.WalkFeet, len(r.Legs), len(r.Turns))
+	}
+	if math.Abs(r.WalkMetres-walked) > 1 || math.Abs(r.WalkMetres-legs) > 1 || math.Abs(r.WalkFeet-r.WalkMetres*3.28084) > 0.01 || math.Abs(feet-r.WalkFeet) > 1 {
+		t.Errorf("walk %.3f m, %.3f ft; path %.3f m, legs %.3f m, turns %.3f ft: want them to agree", r.WalkMetres, r.WalkFeet, walked, legs, feet)
+	}
+	walk, ride := r.Legs[0].Path, r.Legs[1].Path
+	if walk[0] != pos["sec-east"] || walk[len(walk)-1] != pos["st-mt"] || ride[0] != pos["st-mt"] || ride[len(ride)-1] != pos["st-b"] || r.Legs[2].Path[0] != pos["st-b"] {
+		t.Errorf("legs %+v, want them to start at the placed East security and change at the placed stations", r.Legs)
+	}
+	if train := r.Turns[1]; train.Direction != "train" || train.At != pos["st-mt"] {
+		t.Errorf("turns %+v, want the second to board the train at the placed Main Terminal station %v", r.Turns, pos["st-mt"])
+	}
+}
+
 func TestB41FromEastSecurity(t *testing.T) {
 	r, err := Find(iad(t), "sec-east", "gate-b41")
 	if err != nil {

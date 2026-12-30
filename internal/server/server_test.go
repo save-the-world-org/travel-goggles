@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -114,6 +115,8 @@ type fakeMap struct {
 	n      int
 	err    error
 	placed map[string]airports.Point
+	// places are checkpoints and stations placed too, in the map's WithPlaces.
+	places map[string]airports.Point
 }
 
 func (f fakeMap) Get(_ context.Context, a *airports.Airport) (*osmmap.Map, error) {
@@ -124,6 +127,11 @@ func (f fakeMap) Get(_ context.Context, a *airports.Airport) (*osmmap.Map, error
 	m := &osmmap.Map{LatLon: func(p airports.Point) (float64, float64) { return 38.95 + p[1]/1e6, -77.45 + p[0]/1e6 }}
 	if f.placed != nil {
 		m.Placed, m.MetresPer, m.Airport = f.placed, 1.25, a.Placed(f.placed, 1.25)
+		if f.places != nil {
+			all := maps.Clone(f.placed)
+			maps.Copy(all, f.places)
+			m.Places, m.WithPlaces = f.places, a.Placed(all, 1.25)
+		}
 	}
 	// IAD has under 200 gates.
 	for i := range max(1, f.n/10) {
@@ -312,6 +320,77 @@ func TestRoutePlacement(t *testing.T) {
 	}
 	if _, body := get(t, handlerWith(t, both), "/v1/features"); !strings.Contains(body, `"openMapRoute":true`) {
 		t.Fatalf("with OPEN_MAP_ROUTE on, GET /v1/features = %s", body)
+	}
+}
+
+// With OPEN_MAP_PLACES on too, the route starts at the checkpoint and changes at the stations where OpenStreetMap puts
+// them; off, or without OPEN_MAP_ROUTE or the map, every answer is what it was.
+func TestRoutePlaces(t *testing.T) {
+	east, mt, b := airports.Point{125, -12}, airports.Point{6, 84}, airports.Point{-309, 656}
+	gates := map[string]airports.Point{"gate-b30": {-230, 640}, "gate-b41": {-330, 650}, "gate-c5": {900, 1500}}
+	lined := fakeMap{n: 100, placed: gates, places: map[string]airports.Point{"sec-east": east, "st-mt": mt, "st-b": b}}
+	on := Features{OpenMap: true, OpenMapRoute: true, OpenMapPlaces: true}
+	tests := []struct {
+		name               string
+		f                  Features
+		maps               OpenMap
+		wantMetres, wantFt float64
+		wantStart          airports.Point
+	}{
+		{"off", Features{OpenMap: true, OpenMapRoute: true}, lined, 310.929, 1020.109, airports.Point{110, 0}},
+		{"on without the open map route", Features{OpenMap: true, OpenMapPlaces: true}, lined, 199.408, 654.227, airports.Point{110, 0}},
+		{"on, map failing", on, fakeMap{err: errors.New("down")}, 199.408, 654.227, airports.Point{110, 0}},
+		{"on, too few gates placed", on, fakeMap{n: 100}, 199.408, 654.227, airports.Point{110, 0}},
+		{"on, gates placed but no places", on, fakeMap{n: 100, placed: gates}, 310.929, 1020.109, airports.Point{110, 0}},
+		{"on, places lined up", on, lined, 372.423, 1221.859, east},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := handlerOpts(t, Options{Features: tt.f, OpenMap: tt.maps})
+			status, body := get(t, h, "/v1/airports/IAD/route?from=sec-east&to=gate-b41")
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+			var r struct {
+				WalkMetres float64 `json:"walkMetres"`
+				WalkFeet   float64 `json:"walkFeet"`
+				Legs       []struct {
+					Train bool             `json:"train"`
+					Path  []airports.Point `json:"path"`
+				} `json:"legs"`
+				Turns []struct {
+					Direction string         `json:"direction"`
+					Metres    float64        `json:"metres"`
+					At        airports.Point `json:"at"`
+				} `json:"turns"`
+			}
+			if err := json.Unmarshal([]byte(body), &r); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("GET route: walkMetres %.3f, walkFeet %.3f, starts at %v, turns %+v", r.WalkMetres, r.WalkFeet, r.Legs[0].Path[0], r.Turns)
+			// The first turn, at the Main Terminal hub, is measured from where the walk starts.
+			hub, scale := airports.Point{0, 35}, 1.25
+			if tt.wantMetres == 199.408 {
+				scale = 1
+			}
+			if r.Turns[0].At != hub || math.Abs(r.Turns[0].Metres-math.Hypot(tt.wantStart[0]-hub[0], tt.wantStart[1]-hub[1])*scale) > 1 {
+				t.Fatalf("first turn %+v, want it at the hub %v measured from %v", r.Turns[0], hub, tt.wantStart)
+			}
+			if math.Abs(r.WalkMetres-tt.wantMetres) > 0.001 || math.Abs(r.WalkFeet-tt.wantFt) > 0.001 || r.Legs[0].Path[0] != tt.wantStart {
+				t.Fatalf("route %.3f m, %.3f ft from %v; want %.3f m, %.3f ft from %v", r.WalkMetres, r.WalkFeet, r.Legs[0].Path[0], tt.wantMetres, tt.wantFt, tt.wantStart)
+			}
+			_, ab := get(t, h, "/v1/airports/IAD")
+			placed := strings.Contains(ab, `"id":"sec-east","name":"Main Terminal security (East)","kind":"checkpoint","area":"Main Terminal","at":[125,-12]`)
+			if placed != (tt.wantStart == east) {
+				t.Fatalf("the airport answers East security placed: %v, want %v: %.400s", placed, tt.wantStart == east, ab)
+			}
+			if tt.wantStart != east {
+				return
+			}
+			if train := r.Turns[1]; train.Direction != "train" || train.At != mt || !r.Legs[1].Train || r.Legs[1].Path[0] != mt || r.Legs[2].Path[0] != b {
+				t.Fatalf("want the train boarded at the placed Main Terminal station %v and left at Concourse B's %v: %s", mt, b, body)
+			}
+		})
 	}
 }
 
