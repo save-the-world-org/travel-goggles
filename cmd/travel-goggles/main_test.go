@@ -207,6 +207,32 @@ func TestFeaturesTurnByLocation(t *testing.T) {
 	}
 }
 
+func TestFeaturesWaitingView(t *testing.T) {
+	tests := []struct {
+		waitingView string
+		want        bool
+	}{
+		{"", false},
+		{"false", false},
+		{"nonsense", false},
+		{"true", true},
+		{"1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.waitingView, func(t *testing.T) {
+			got := features(func(k string) string {
+				if k == "WAITING_VIEW" {
+					return tt.waitingView
+				}
+				return ""
+			})
+			if got.WaitingView != tt.want || got.TripCard || got.OpenMap || got.WalkingView || got.PhoneLocation || got.StartFromHere || got.TurnByLocation {
+				t.Fatalf("WAITING_VIEW=%q: features = %+v, want WaitingView %v and nothing else", tt.waitingView, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

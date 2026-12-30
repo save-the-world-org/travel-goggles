@@ -8,8 +8,17 @@ import { PhonePanel, type PhoneLocation } from './PhoneLocation'
 const near = (deg: number) => Math.round(deg * 1000) / 1000
 
 // AirportStep lists the airports, nearest first while phone shares a position. phone is the pairing with the phone,
-// which App holds so later steps, the walking view among them, keep it.
-export function AirportStep({ onChoose, phone }: { onChoose: (code: string) => void; phone: PhoneLocation }) {
+// which App holds so later steps, the walking view among them, keep it. onWaiting, behind WAITING_VIEW, opens the
+// waiting view.
+export function AirportStep({
+  onChoose,
+  phone,
+  onWaiting,
+}: {
+  onChoose: (code: string) => void
+  phone: PhoneLocation
+  onWaiting?: () => void
+}) {
   const client = useClient()
   const { phoneLocation } = useFeatures()
   const at = phone.position && !phone.expired ? { lat: near(phone.position.lat), lon: near(phone.position.lon) } : null
@@ -53,6 +62,11 @@ export function AirportStep({ onChoose, phone }: { onChoose: (code: string) => v
         </button>
       )}
       {phone.error && <p role="alert">{phone.error}</p>}
+      {onWaiting && (
+        <button type="button" className="choice" onClick={onWaiting}>
+          Waiting
+        </button>
+      )}
     </Screen>
   )
 }

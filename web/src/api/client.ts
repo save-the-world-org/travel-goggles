@@ -46,6 +46,7 @@ export function useFeatures(): Features {
     phoneLocation: q.data?.phoneLocation === true,
     startFromHere: q.data?.startFromHere === true,
     turnByLocation: q.data?.turnByLocation === true,
+    waitingView: q.data?.waitingView === true,
   }
 }
 

@@ -16,8 +16,10 @@ export function Directions(props: {
   token?: string | null
   departure?: string | null
   onWalk?: () => void
+  // onWaiting, behind WAITING_VIEW, opens the waiting view.
+  onWaiting?: () => void
 }) {
-  const { airport, from, to, token, departure, onWalk } = props
+  const { airport, from, to, token, departure, onWalk, onWaiting } = props
   const here = from.id === HERE
   const now = useNow()
   const client = useClient()
@@ -63,6 +65,11 @@ export function Directions(props: {
         {onWalk && (
           <button type="button" className="choice" onClick={onWalk}>
             Walk
+          </button>
+        )}
+        {onWaiting && (
+          <button type="button" className="choice" onClick={onWaiting}>
+            Waiting
           </button>
         )}
         <button type="button" className="choice" ref={back} onClick={() => history.back()}>

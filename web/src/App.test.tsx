@@ -28,6 +28,8 @@ const token = 'glasses-token-1'
 // The TURN_BY_LOCATION flag, and the position the phone shares as the traveler walks, if any.
 let turnByLocation = false
 let shared: { lat: number; lon: number; accuracy: number } | null = null
+// The WAITING_VIEW flag.
+let waitingView = false
 
 // The turns' real-world positions with TURN_BY_LOCATION on: due north of one another, a thousandth of a degree of
 // latitude being about 111 m.
@@ -41,7 +43,7 @@ function api(req: Request): Response {
   const paired = req.headers.get('X-Pairing-Token') === token
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation })
+      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation, waitingView })
     case '/v1/pairings':
       return json(201, { code: 'K7M3QX', token, expiresAt: '2026-12-30T12:15:00Z' })
     case '/v1/pairing/position':
@@ -743,6 +745,219 @@ describe('Trip card', () => {
     await screen.findByRole('alert')
     expect(screen.getByText('Boarding')).toBeTruthy()
     expect(screen.getAllByText('—')).toHaveLength(3)
+  })
+})
+
+describe('Waiting view', () => {
+  beforeEach(() => {
+    history.replaceState(null, '')
+    clearTrip()
+    waitingView = walkingView = tripCard = true
+    shared = null
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => api(input)))
+  })
+  afterEach(() => {
+    cleanup()
+    clearTrip()
+    waitingView = walkingView = tripCard = phoneLocation = turnByLocation = false
+    shared = null
+    vi.unstubAllGlobals()
+  })
+
+  const waiting = () => screen.queryByRole('button', { name: 'Waiting' })
+  const lines = () => [screen.getByTestId('waiting-gate').textContent, screen.getByTestId('waiting-boarding').textContent]
+  // shown waits for the waiting view, then checks it holds the two lines and nothing else.
+  async function shown(want: string[]) {
+    expect(await screen.findByRole('heading', { name: 'Waiting' })).toBeTruthy()
+    expect(lines()).toEqual(want)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' })))
+  }
+  const press = async (user: ReturnType<typeof userEvent.setup>) => {
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' })))
+    await user.keyboard('{Enter}')
+  }
+
+  // Each screen with a Waiting button while the flag is on, reached by its own path, and its heading.
+  const screens: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, string][] = [
+    ['airport', async () => {
+      renderApp()
+      await screen.findByRole('button', { name: /IAD/ })
+    }, 'Choose airport'],
+    ['gate', async (user) => {
+      renderApp()
+      await user.click(await screen.findByRole('button', { name: /IAD/ }))
+      await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+      await screen.findByRole('button', { name: east.name })
+    }, 'Gate B41: from where?'],
+    ['trip', async (user) => {
+      renderApp()
+      await user.click(await screen.findByRole('button', { name: /IAD/ }))
+      await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+      await user.click(await screen.findByRole('button', { name: 'Trip' }))
+      await screen.findByLabelText('Departs')
+    }, 'Your trip'],
+    ['directions', async (user) => {
+      renderApp()
+      await user.click(await screen.findByRole('button', { name: /IAD/ }))
+      await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+      await user.click(await screen.findByRole('button', { name: east.name }))
+      await screen.findByTestId('turn')
+      await user.click(screen.getByRole('button', { name: 'Map' }))
+      await screen.findByText('about 6 min')
+    }, 'To Gate B41'],
+  ]
+
+  it.each(screens)('with WAITING_VIEW off, the %s screen shows no Waiting button', async (_, reach) => {
+    waitingView = false
+    await reach(userEvent.setup())
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(0))
+    expect(waiting()).toBeNull()
+  })
+
+  it('with WAITING_VIEW off, the walking view shows no Waiting button and the trip card no Gate field', async () => {
+    waitingView = false
+    const user = userEvent.setup()
+    await screens[3][1](user)
+    await user.click(screen.getByRole('button', { name: 'Walk' }))
+    await screen.findByTestId('turn')
+    expect(waiting()).toBeNull()
+    cleanup()
+    history.replaceState(null, '')
+    await screens[2][1](user)
+    expect(screen.queryByLabelText('Gate')).toBeNull()
+  })
+
+  it.each(screens)('Waiting on the %s screen shows the two lines, and one press returns there', async (_, reach, heading) => {
+    const user = userEvent.setup()
+    const before = history.length
+    await reach(user)
+    const entries = history.length
+    await user.click((await screen.findByRole('button', { name: 'Waiting' })))
+    // Before a gate is chosen, with an empty trip card, both lines are unknown.
+    await shown([heading === 'Choose airport' ? 'Gate —' : 'Gate B41', 'Boarding starts —'])
+    // One entry at most: on the map, it takes the place of the walking view left ahead of it.
+    expect(history.length).toBeLessThanOrEqual(entries + 1)
+    expect(history.length - before + 1).toBeLessThanOrEqual(5)
+    await press(user)
+    expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
+  })
+
+  it('shows the gate on the gate step before one is chosen too', async () => {
+    renderApp()
+    await userEvent.setup().click(await screen.findByRole('button', { name: /IAD/ }))
+    await screen.findByLabelText('Your gate')
+    expect(await screen.findByRole('button', { name: 'Waiting' })).toBeTruthy()
+  })
+
+  it('from walking, shows the chosen gate and the card\'s boarding time, and one press lands on the map', async () => {
+    saveTrip({ departure: '14:30', code: '', flight: '' })
+    const user = userEvent.setup()
+    const before = history.length
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await user.click(await screen.findByRole('button', { name: east.name }))
+    await screen.findByTestId('turn')
+    await user.click(screen.getByRole('button', { name: 'Waiting' }))
+    await shown(['Gate B41', 'Boarding starts 13:50'])
+    // Home, gate, directions, waiting in walking's place: four entries, within the host's five.
+    expect(history.length - before).toBe(3)
+    await press(user)
+    expect(await screen.findByRole('heading', { name: 'To Gate B41' })).toBeTruthy()
+  })
+
+  it('shows the gate saved on the trip card over the chosen one', async () => {
+    const user = userEvent.setup()
+    await screens[2][1](user)
+    await user.type(screen.getByLabelText('Departs'), '9:05')
+    await user.type(screen.getByLabelText('Gate'), 'c3{Enter}')
+    await waitFor(() => expect(loadTrip()).toEqual({ departure: '09:05', code: '', flight: '', gate: 'C3' }))
+    await user.click(screen.getByRole('button', { name: 'Waiting' }))
+    await shown(['Gate C3', 'Boarding starts 08:25'])
+  })
+
+  it('refuses a gate longer than 4 letters or digits on the trip card', async () => {
+    const user = userEvent.setup()
+    await screens[2][1](user)
+    await user.type(screen.getByLabelText('Gate'), 'B1411{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toContain('4 letters or digits')
+    expect(loadTrip()).toBeNull()
+  })
+
+  it('with TRIP_CARD off, shows the chosen gate and — for boarding', async () => {
+    tripCard = false
+    saveTrip({ departure: '14:30', code: '', flight: '', gate: 'C3' })
+    const user = userEvent.setup()
+    await screens[3][1](user)
+    await user.click(screen.getByRole('button', { name: 'Waiting' }))
+    await shown(['Gate B41', 'Boarding starts —'])
+  })
+
+  describe('on arrival', () => {
+    beforeEach(() => {
+      phoneLocation = turnByLocation = true
+    })
+
+    async function walk(user: ReturnType<typeof userEvent.setup>) {
+      renderApp()
+      await user.click(await screen.findByRole('button', { name: "Use my phone's location" }))
+      await screen.findByRole('region', { name: 'Phone location' })
+      await user.click(await screen.findByRole('button', { name: /IAD/ }))
+      await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+      await user.click(await screen.findByRole('button', { name: east.name }))
+      await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe(train))
+    }
+    // Starting 10 m short of the first turn, the walk is on to the train.
+    const train = 'Train to Concourse B, about 3 min'
+    const send = async (fix: typeof shared) => {
+      shared = fix
+      await queries.refetchQueries({ queryKey: ['phone-position'] })
+    }
+
+    it('opens by itself within 15 m of the gate, once per walk, and one press lands on the map', async () => {
+      const user = userEvent.setup()
+      const before = history.length
+      shared = north(-10)
+      await walk(user)
+      // 16 m short of the gate: on the last turn, not yet arrived.
+      await send(north(711.6 - 16))
+      await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe('Gate B41'))
+      expect(screen.queryByRole('heading', { name: 'Waiting' })).toBeNull()
+      await send(north(711.6 - 14))
+      await shown(['Gate B41', 'Boarding starts —'])
+      expect(history.length - before).toBe(3)
+
+      await press(user)
+      expect(await screen.findByRole('heading', { name: 'To Gate B41' })).toBeTruthy()
+      // Walk again at the gate: the walking view stays.
+      await user.click(screen.getByRole('button', { name: 'Walk' }))
+      await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe('Gate B41'))
+      await send(north(711.6))
+      expect(screen.queryByRole('heading', { name: 'Waiting' })).toBeNull()
+      expect(screen.getByTestId('turn').textContent).toBe('Gate B41')
+
+      // A new route opens it again on arrival.
+      history.back()
+      await screen.findByRole('heading', { name: 'To Gate B41' })
+      history.back()
+      await screen.findByRole('heading', { name: 'Gate B41: from where?' })
+      await send(north(-10))
+      await user.click(await screen.findByRole('button', { name: east.name }))
+      await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe(train))
+      await send(north(711.6))
+      await shown(['Gate B41', 'Boarding starts —'])
+    })
+
+    it('with WAITING_VIEW off, arriving opens nothing', async () => {
+      waitingView = false
+      const user = userEvent.setup()
+      shared = north(-10)
+      await walk(user)
+      await send(north(711.6))
+      await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe('Gate B41'))
+      expect(screen.queryByRole('heading', { name: 'Waiting' })).toBeNull()
+    })
   })
 })
 

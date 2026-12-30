@@ -30,19 +30,24 @@ function placed(t: Turn | undefined): Point | null {
 // progress answers the turn to show and the live feet to it, from the turn shown and a shared fix. A turn is
 // reached within REACHED metres, or once passed: when the traveler is nearer the following turn than the turn
 // itself is. It only ever moves forward. Without a usable fix, or turns without a real-world position, feet is null
-// and the index stays, so the view shows the route's feet and moves on by Next.
-export function progress(turns: Turn[], index: number, fix: Fix | null): { index: number; feet: number | null } {
+// and the index stays, so the view shows the route's feet and moves on by Next. arrived is true on the last turn (the
+// arrival) within REACHED of it.
+export function progress(
+  turns: Turn[],
+  index: number,
+  fix: Fix | null,
+): { index: number; feet: number | null; arrived: boolean } {
   if (!fix || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lon) || !(fix.accuracy <= MAX_ACCURACY)) {
-    return { index, feet: null }
+    return { index, feet: null, arrived: false }
   }
   let i = index
   for (;;) {
     const cur = placed(turns[i])
-    if (!cur) return { index: i, feet: null }
+    if (!cur) return { index: i, feet: null, arrived: false }
     const d = metres(fix, cur)
     const next = placed(turns[i + 1])
     if (!next || (d > REACHED && metres(fix, next) >= metres(cur, next))) {
-      return { index: i, feet: d * FEET_PER_METRE }
+      return { index: i, feet: d * FEET_PER_METRE, arrived: i === turns.length - 1 && d <= REACHED }
     }
     i++
   }
