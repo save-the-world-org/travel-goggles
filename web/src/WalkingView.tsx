@@ -37,12 +37,14 @@ export function WalkingView(props: {
   airport: string
   from: Place
   to: Place
+  // token is the pairing's, which a route from where the phone is needs.
+  token?: string | null
   turn: number
   flight?: string | null
   onNext: () => void
 }) {
-  const { airport, from, to, turn, flight, onNext } = props
-  const route = useRoute(airport, from.id, to.id)
+  const { airport, from, to, token, turn, flight, onNext } = props
+  const route = useRoute(airport, from.id, to.id, token)
   const turns = route.data?.turns ?? []
   const i = Math.max(0, Math.min(turn, turns.length - 1))
   const t = turns[i] as Turn | undefined

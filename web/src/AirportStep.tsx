@@ -2,15 +2,15 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useClient, useFeatures } from './api/client'
 import { Screen } from './Screen'
 import { useFocusOnMount } from './focus'
-import { PhonePanel, usePhoneLocation } from './PhoneLocation'
+import { PhonePanel, type PhoneLocation } from './PhoneLocation'
 
 // Rounded to about 100 m, so a phone moving inside the terminal doesn't reload the list on every poll.
 const near = (deg: number) => Math.round(deg * 1000) / 1000
 
-export function AirportStep({ onChoose }: { onChoose: (code: string) => void }) {
+// AirportStep lists the airports. phone is the pairing with the phone, which App holds so later steps keep it.
+export function AirportStep({ onChoose, phone }: { onChoose: (code: string) => void; phone: PhoneLocation }) {
   const client = useClient()
   const { phoneLocation } = useFeatures()
-  const phone = usePhoneLocation()
   const at = phone.position && !phone.expired ? { lat: near(phone.position.lat), lon: near(phone.position.lon) } : null
   const airports = useQuery({
     queryKey: ['airports', at?.lat, at?.lon],

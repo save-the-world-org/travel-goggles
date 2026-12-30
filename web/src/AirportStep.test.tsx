@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AirportStep } from './AirportStep'
 import { ClientContext, newClient } from './api/client'
+import { usePhoneLocation } from './PhoneLocation'
+
+// WithPhone holds the pairing, as App does.
+function WithPhone() {
+  return <AirportStep onChoose={() => {}} phone={usePhoneLocation()} />
+}
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -43,7 +49,7 @@ function renderStep() {
   return render(
     <QueryClientProvider client={queries}>
       <ClientContext.Provider value={newClient()}>
-        <AirportStep onChoose={() => {}} />
+        <WithPhone />
       </ClientContext.Provider>
     </QueryClientProvider>,
   )

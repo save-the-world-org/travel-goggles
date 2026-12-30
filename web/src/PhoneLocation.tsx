@@ -48,6 +48,8 @@ export function usePhoneLocation() {
   }
 }
 
+export type PhoneLocation = ReturnType<typeof usePhoneLocation>
+
 // PhonePanel shows the code and the phone page's address, and whether the phone's location is on.
 export function PhonePanel({ code, on, expired }: { code: string; on: boolean; expired: boolean }) {
   return (

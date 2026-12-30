@@ -5,6 +5,7 @@ import { Directions } from './Directions'
 import { TripCard } from './TripCard'
 import { WalkingView } from './WalkingView'
 import { loadTrip } from './trip'
+import { usePhoneLocation } from './PhoneLocation'
 import { useFeatures, type Place } from './api/client'
 
 // The screens, each one history entry at most: the glasses' host allows five, and Back is history.back().
@@ -16,7 +17,10 @@ function screenOf(state: unknown): Screen {
 }
 
 export function App() {
-  const { tripCard, walkingView } = useFeatures()
+  const { tripCard, walkingView, startFromHere } = useFeatures()
+  // The pairing lives here, so it survives leaving the airport screen.
+  const phone = usePhoneLocation()
+  const token = startFromHere && phone.pairing && !phone.expired ? phone.pairing.token : null
   const [screen, setScreen] = useState<Screen>(() => screenOf(history.state))
   const [airport, setAirport] = useState<string | null>(null)
   const [gate, setGate] = useState<Place | null>(null)
@@ -42,7 +46,9 @@ export function App() {
   // A reload mid-flow has lost the choices: start again from the airport.
   if (screen === 'walking' && walkingView && airport && gate && start) {
     const flight = tripCard ? loadTrip()?.flight || null : null
-    return <WalkingView airport={airport} from={start} to={gate} turn={turn} flight={flight} onNext={() => setTurn(turn + 1)} />
+    return (
+      <WalkingView airport={airport} from={start} to={gate} token={token} turn={turn} flight={flight} onNext={() => setTurn(turn + 1)} />
+    )
   }
   if ((screen === 'directions' || screen === 'walking') && airport && gate && start) {
     const departure = tripCard ? loadTrip()?.departure || null : null
@@ -51,6 +57,7 @@ export function App() {
         airport={airport}
         from={start}
         to={gate}
+        token={token}
         departure={departure}
         onWalk={walkingView ? () => go('walking') : undefined}
       />
@@ -61,6 +68,7 @@ export function App() {
       <GateStep
         airport={airport}
         gate={gate}
+        token={token}
         onGate={setGate}
         onTrip={tripCard ? () => go('trip') : undefined}
         onStart={(p) => {
@@ -75,6 +83,7 @@ export function App() {
   }
   return (
     <AirportStep
+      phone={phone}
       onChoose={(code) => {
         if (code !== airport) setGate(null)
         setAirport(code)
