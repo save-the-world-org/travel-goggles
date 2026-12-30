@@ -29,7 +29,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
   location relayed to the glasses (behind `PHONE_LOCATION`, 404 while it is off). The glasses make a pairing and get
   a 6-character code to show and a token only they hold; the phone page (`/phone.html`) sends its position with the
   code; the glasses read it with the token in `X-Pairing-Token`. Held in memory only: a position expires 2 minutes
-  after the phone last sent it, an unused pairing after 15 minutes, and at most 1,000 pairings are open (then 503).
+  after the phone last sent it, an unused pairing after 15 minutes, and at most 20,000 pairings are open (then 503).
   The relay lives in one copy of the app; a second replica would split pairings between them.
 - `GET /v1/airports/{code}`: the airport's map (building outlines, in metres) and the places a traveler can pick.
 - `GET /v1/airports/{code}/gates/{gate}`: a gate by the name typed; 404 with `suggestions` when there is no such gate.

@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/pairing"
 )
 
 func do(t *testing.T, h http.Handler, method, path, body string, header map[string]string) (int, string) {
@@ -127,12 +128,12 @@ func TestRequestLogHoldsNoPositionOrToken(t *testing.T) {
 
 func TestCreatePairingAnswers503WhenFull(t *testing.T) {
 	h := handlerWith(t, Features{PhoneLocation: true})
-	for range 1000 {
+	for range pairing.MaxOpen {
 		pair(t, h)
 	}
 	status, body := do(t, h, http.MethodPost, "/v1/pairings", "", nil)
 	if status != http.StatusServiceUnavailable || !strings.Contains(body, "too many pairings") {
-		t.Fatalf("pairing 1001: %d %s, want 503 saying too many pairings", status, body)
+		t.Fatalf("pairing %d: %d %s, want 503 saying too many pairings", pairing.MaxOpen+1, status, body)
 	}
 }
 

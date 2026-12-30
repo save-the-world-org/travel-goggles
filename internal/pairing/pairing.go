@@ -18,8 +18,9 @@ const (
 	PositionTTL = 2 * time.Minute
 	// PairingTTL is how long a pairing lives after it was last used.
 	PairingTTL = 15 * time.Minute
-	// MaxOpen is how many pairings the store holds at once.
-	MaxOpen = 1000
+	// MaxOpen is how many pairings the store holds at once. Each entry is under 1 KB, so a full store stays under
+	// 20 MB, and one client must open about 22 pairings a second for PairingTTL to fill it.
+	MaxOpen = 20000
 	// CodeLength is the number of characters of a code.
 	CodeLength = 6
 )
@@ -72,7 +73,10 @@ func (s *Store) Create() (Pairing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	s.sweep(now)
+	// Sweeping walks every entry, so it runs only when the store looks full.
+	if len(s.byCode) >= MaxOpen {
+		s.sweep(now)
+	}
 	if len(s.byCode) >= MaxOpen {
 		return Pairing{}, ErrFull
 	}

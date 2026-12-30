@@ -146,3 +146,18 @@ func TestCap(t *testing.T) {
 		t.Fatalf("open = %d, want the expired swept and 1 left", n)
 	}
 }
+
+// One client opening pairings with no identity must not fill the store at a modest rate (TG-SEC-001): at 1,000
+// a pairing a second for PairingTTL kept it full.
+func TestCapOutlastsSustainedCreates(t *testing.T) {
+	s, c := newStore()
+	const perSecond = 20
+	for i := range int(PairingTTL/time.Second) * perSecond {
+		if _, err := s.Create(); err != nil {
+			t.Fatalf("pairing %d at %d a second: %v", i+1, perSecond, err)
+		}
+		if i%perSecond == perSecond-1 {
+			c.advance(time.Second)
+		}
+	}
+}
