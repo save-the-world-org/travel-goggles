@@ -115,6 +115,7 @@ func run(args []string, log *slog.Logger) error {
 //	START_FROM_HERE directions from where the phone is, which needs PHONE_LOCATION too; retire by 2027-06-30, two
 //	                weeks after it is on in production
 //	DFW_DIRECTIONS  directions at Dallas/Fort Worth; retire by 2027-07-31, two weeks after it is on in production
+//	BNE_DIRECTIONS  directions at Brisbane; retire by 2027-08-31, two weeks after it is on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
@@ -127,6 +128,7 @@ func features(getenv func(string) string) server.Features {
 		PhoneLocation: on("PHONE_LOCATION"),
 		StartFromHere: on("START_FROM_HERE") && on("PHONE_LOCATION"),
 		DFWDirections: on("DFW_DIRECTIONS"),
+		BNEDirections: on("BNE_DIRECTIONS"),
 	}
 }
 
@@ -134,7 +136,7 @@ func features(getenv func(string) string) server.Features {
 func served(all map[string]*airports.Airport, f server.Features) map[string]*airports.Airport {
 	out := make(map[string]*airports.Airport, len(all))
 	for code, a := range all {
-		if code == "DFW" && !f.DFWDirections {
+		if code == "DFW" && !f.DFWDirections || code == "BNE" && !f.BNEDirections {
 			continue
 		}
 		out[code] = a

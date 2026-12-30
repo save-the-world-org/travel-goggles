@@ -74,6 +74,8 @@ type Features struct {
 	// DFWDirections serves DFW (DFW_DIRECTIONS). The binary drops DFW from the airports it serves when it is off, so
 	// the UI never needs it.
 	DFWDirections bool `json:"-"`
+	// BNEDirections serves BNE (BNE_DIRECTIONS), dropped by the binary while off in the same way.
+	BNEDirections bool `json:"-"`
 }
 
 type featuresOutput struct{ Body Features }

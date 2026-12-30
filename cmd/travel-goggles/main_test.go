@@ -181,6 +181,81 @@ func TestDFWDirections(t *testing.T) {
 	}
 }
 
+// BNE_DIRECTIONS off: BNE is neither listed nor answered, and IAD and DFW answer as before. On: BNE is listed, first
+// near Brisbane, and answers its gates and routes.
+func TestBNEDirections(t *testing.T) {
+	all, err := airports.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		env        string
+		wantStatus int
+	}{
+		{"", http.StatusNotFound},
+		{"false", http.StatusNotFound},
+		{"nonsense", http.StatusNotFound},
+		{"true", http.StatusOK},
+		{"1", http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env, func(t *testing.T) {
+			env := map[string]string{"BNE_DIRECTIONS": tt.env, "DFW_DIRECTIONS": "true"}
+			f := features(func(k string) string { return env[k] })
+			if want := (server.Features{DFWDirections: true, BNEDirections: tt.wantStatus == http.StatusOK}); f != want {
+				t.Fatalf("BNE_DIRECTIONS=%q: features = %+v, want %+v", tt.env, f, want)
+			}
+			h := server.New(server.Options{UI: fstest.MapFS{}, Log: slog.New(slog.NewJSONHandler(io.Discard, nil)), Features: f}, served(all, f))
+			get := func(path string) (int, string) {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+				return rec.Code, rec.Body.String()
+			}
+			on := tt.wantStatus == http.StatusOK
+			if status, body := get("/v1/airports/BNE"); status != tt.wantStatus {
+				t.Fatalf("GET /v1/airports/BNE = %d, want %d: %s", status, tt.wantStatus, body)
+			}
+			for _, code := range []string{"IAD", "DFW"} {
+				if status, body := get("/v1/airports/" + code); status != http.StatusOK {
+					t.Fatalf("GET /v1/airports/%s = %d: %s", code, status, body)
+				}
+			}
+			_, list := get("/v1/airports?lat=-27.4&lon=153")
+			if strings.Contains(list, `"code":"BNE"`) != on || !strings.Contains(list, `"code":"IAD"`) || !strings.Contains(list, `"code":"DFW"`) {
+				t.Fatalf("GET /v1/airports = %s", list)
+			}
+			if on {
+				first := strings.Index(list, `"code":`)
+				if !strings.HasPrefix(list[first:], `"code":"BNE"`) || !strings.Contains(list, `"name":"Brisbane"`) {
+					t.Fatalf("GET /v1/airports near Brisbane = %s, want Brisbane first", list)
+				}
+			}
+			if _, body := get("/v1/features"); strings.Contains(body, "BNE") || strings.Contains(body, "bne") {
+				t.Fatalf("GET /v1/features = %s, want no BNE flag", body)
+			}
+			status, body := get("/v1/airports/BNE/route?from=sec-intl&to=gate-5")
+			t.Logf("GET /v1/airports?lat=-27.4&lon=153: %s", list)
+			t.Logf("GET /v1/airports/BNE/route?from=sec-intl&to=gate-5: %d %s", status, body)
+			if status != tt.wantStatus || (on && !strings.Contains(body, "Take the Airtrain to Domestic Terminal")) {
+				t.Fatalf("route: %d %s", status, body)
+			}
+			status, body = get("/v1/airports/BNE/route?from=sec-intl&to=gate-78")
+			t.Logf("GET /v1/airports/BNE/route?from=sec-intl&to=gate-78: %d %s", status, body)
+			if status != tt.wantStatus || (on && (!strings.Contains(body, "to Gate 78") || strings.Contains(body, "Airtrain"))) {
+				t.Fatalf("route: %d %s", status, body)
+			}
+			if status, body := get("/v1/airports/BNE/gates/78"); status != tt.wantStatus || (on && !strings.Contains(body, "International Terminal")) {
+				t.Fatalf("gate 78: %d %s", status, body)
+			}
+			status, body = get("/v1/airports/BNE/gates/99")
+			t.Logf("GET /v1/airports/BNE/gates/99: %d %s", status, body)
+		})
+	}
+	if all["BNE"] == nil {
+		t.Fatal("served changed the airports it was given")
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

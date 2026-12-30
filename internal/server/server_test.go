@@ -168,13 +168,16 @@ func TestAirportMapFallsBackWithOneWarning(t *testing.T) {
 // sends (2000).
 func TestAirportMapSizeAndTime(t *testing.T) {
 	h := handlerOpts(t, Options{Features: Features{OpenMap: true}, OpenMap: fakeMap{n: 2000}})
-	for _, code := range []string{"IAD", "DFW"} {
+	for _, code := range []string{"IAD", "DFW", "BNE"} {
 		start := time.Now()
 		status, body := get(t, h, "/v1/airports/"+code)
 		took := time.Since(start)
 		t.Logf("GET /v1/airports/%s: %d, %d bytes, %s", code, status, len(body), took)
 		if status != http.StatusOK || len(body) >= 60<<10 || took >= time.Second {
 			t.Fatalf("%s: status %d, %d bytes, %s; want 200, under 60 KB, under 1 s", code, status, len(body), took)
+		}
+		if !strings.Contains(body, `"mapSource":"openstreetmap"`) || !strings.Contains(body, `"mapCredit":"© OpenStreetMap contributors"`) {
+			t.Fatalf("%s: want the real map and its credit: %.300s", code, body)
 		}
 	}
 }
@@ -206,6 +209,11 @@ func TestEndpoints(t *testing.T) {
 		{"/v1/airports/DFW", 200, []string{`"Terminal A security"`, `"Skylink, Terminal D north"`, `"kind":"station"`}},
 		{"/v1/airports/DFW/gates/d20", 200, []string{`"id":"gate-d20"`, `"area":"Terminal D"`}},
 		{"/v1/airports/DFW/route?from=sec-a&to=gate-d20", 200, []string{"Take the Skylink to Terminal D (about ", "Train to Terminal D, about ", `"walkMetres"`, `"direction":"arrive"`}},
+		{"/v1/airports?lat=-27.4&lon=153", 200, []string{`"items":[{"code":"BNE","name":"Brisbane"`}},
+		{"/v1/airports/BNE", 200, []string{`"International Terminal security"`, `"Airtrain, Domestic Terminal"`, `"kind":"checkpoint"`, `"kind":"station"`}},
+		{"/v1/airports/BNE/gates/78", 200, []string{`"id":"gate-78"`, `"area":"International Terminal"`}},
+		{"/v1/airports/BNE/route?from=sec-intl&to=gate-78", 200, []string{"through International Terminal security to Gate 78", `"walkMetres"`, `"direction":"arrive"`}},
+		{"/v1/airports/BNE/route?from=sec-intl&to=gate-5", 200, []string{"Take the Airtrain to Domestic Terminal (about 10 min)", "Train to Domestic Terminal, about 10 min", "through Domestic Terminal security to Gate 5"}},
 		{"/metrics", 200, []string{`travel_goggles_build_info{version="test"} 1`}},
 	}
 	for _, tt := range tests {
@@ -242,6 +250,14 @@ func TestUnknownGateSuggests(t *testing.T) {
 	}
 	if status != http.StatusNotFound || !strings.Contains(p.Detail, "gate D99 is not known at DFW") || !slices.Contains(p.Suggestions, "D39") {
 		t.Fatalf("DFW D99: status %d, problem = %+v", status, p)
+	}
+	status, body = get(t, handler(t), "/v1/airports/BNE/gates/99")
+	p = GateNotFound{}
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		t.Fatal(err)
+	}
+	if status != http.StatusNotFound || !strings.Contains(p.Detail, "gate 99 is not known at BNE") || !slices.Equal(p.Suggestions, []string{"91", "90", "89"}) {
+		t.Fatalf("BNE 99: status %d, problem = %+v", status, p)
 	}
 }
 

@@ -66,6 +66,9 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 - `DFW_DIRECTIONS`: Dallas/Fort Worth (`data/dfw.json`, Terminals A–E, Skylink legs). While off, `served` in
   `cmd/travel-goggles` drops DFW before serving, so no answer changes; it is not in `GET /v1/features`, since the UI
   never asks for DFW by name. Retire by 2027-07-31, two weeks after it is on in production.
+- `BNE_DIRECTIONS`: Brisbane (`data/bne.json`, International and Domestic Terminals, joined only by an Airtrain leg
+  between their landside stations; each terminal's gates are reached through its own security). Dropped by `served`
+  while off, as DFW is; not in `GET /v1/features`. Retire by 2027-08-31, two weeks after it is on in production.
 
 ## Likes and dislikes
 

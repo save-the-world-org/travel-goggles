@@ -68,7 +68,7 @@ func TestEveryRouteAddsUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"IAD", "DFW"} {
+	for _, code := range []string{"IAD", "DFW", "BNE"} {
 		if all[code] == nil {
 			t.Fatalf("%s is not loaded", code)
 		}
@@ -322,6 +322,96 @@ func TestDFWAToD20(t *testing.T) {
 	}
 	if want := fmt.Sprintf("Train to Terminal D, about %d min", r.TrainMinutes); turn == nil || turn.Step != want {
 		t.Fatalf("train turn %+v, want %q", turn, want)
+	}
+}
+
+func bne(t *testing.T) *airports.Airport {
+	t.Helper()
+	all, err := airports.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := all["BNE"]
+	if a == nil {
+		t.Fatal("BNE is not loaded")
+	}
+	return a
+}
+
+// At BNE, from International Terminal security to an International gate is a walk through security, with no
+// Airtrain leg.
+func TestBNEInternationalToInternational(t *testing.T) {
+	r, err := Find(bne(t), "sec-intl", "gate-78")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range r.Legs {
+		t.Logf("  %s", l.Step)
+	}
+	if r.From != "International Terminal security" || r.To != "Gate 78" || r.WalkMetres <= 0 || r.WalkFeet <= 0 || r.Minutes <= 0 {
+		t.Fatalf("route %+v", r)
+	}
+	if r.TrainMinutes != 0 || len(r.Legs) != 1 || r.Legs[0].Train {
+		t.Fatalf("legs %+v, want one walk", r.Legs)
+	}
+	if want := "through International Terminal security to Gate 78"; !strings.Contains(r.Legs[0].Step, want) {
+		t.Fatalf("step %q lacks %q", r.Legs[0].Step, want)
+	}
+	if n := len(r.Turns); n == 0 || r.Turns[n-1].Direction != TurnArrive {
+		t.Fatalf("turns %+v, want an arrival", r.Turns)
+	}
+}
+
+// At BNE, any route from one terminal to a gate in the other rides the Airtrain once, and the walk after it passes
+// through the arriving terminal's security: no walk joins the terminals.
+func TestBNEInternationalToDomestic(t *testing.T) {
+	a := bne(t)
+	r, err := Find(a, "sec-intl", "gate-5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range r.Legs {
+		t.Logf("  %s", l.Step)
+	}
+	if len(r.Legs) != 3 || r.Legs[0].Train || !r.Legs[1].Train || r.Legs[2].Train {
+		t.Fatalf("legs %+v, want walk, Airtrain, walk", r.Legs)
+	}
+	if want := fmt.Sprintf("Take the Airtrain to Domestic Terminal (about %d min)", r.TrainMinutes); r.TrainMinutes <= 0 || r.Legs[1].Step != want {
+		t.Fatalf("train step %q, want %q", r.Legs[1].Step, want)
+	}
+	if want := "through Domestic Terminal security to Gate 5"; !strings.Contains(r.Legs[2].Step, want) {
+		t.Fatalf("step after the train %q lacks %q", r.Legs[2].Step, want)
+	}
+	var trainTurns []string
+	for _, tn := range r.Turns {
+		if tn.Direction == TurnTrain {
+			trainTurns = append(trainTurns, tn.Step)
+		}
+	}
+	if want := fmt.Sprintf("Train to Domestic Terminal, about %d min", r.TrainMinutes); len(trainTurns) != 1 || trainTurns[0] != want {
+		t.Fatalf("train turns %q, want one %q", trainTurns, want)
+	}
+
+	// Every place in one terminal to every gate in the other: exactly one transfer leg.
+	for _, from := range a.Places() {
+		for _, to := range a.Places() {
+			if to.Kind != airports.KindGate || to.Area == from.Area {
+				continue
+			}
+			r, err := Find(a, from.ID, to.ID)
+			if err != nil {
+				t.Fatalf("%s → %s: %v", from.Name, to.Name, err)
+			}
+			trains := 0
+			for _, l := range r.Legs {
+				if l.Train {
+					trains++
+				}
+			}
+			if trains != 1 || !strings.Contains(r.Legs[len(r.Legs)-1].Step, "through "+to.Area+" security") {
+				t.Fatalf("%s → %s: legs %+v, want one Airtrain leg then a walk through %s security", from.Name, to.Name, r.Legs, to.Area)
+			}
+		}
 	}
 }
 
