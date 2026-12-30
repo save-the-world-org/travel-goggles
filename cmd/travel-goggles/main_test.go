@@ -256,6 +256,32 @@ func TestBNEDirections(t *testing.T) {
 	}
 }
 
+func TestFeaturesTurnByLocation(t *testing.T) {
+	tests := []struct {
+		turnByLocation string
+		want           bool
+	}{
+		{"", false},
+		{"false", false},
+		{"nonsense", false},
+		{"true", true},
+		{"1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.turnByLocation, func(t *testing.T) {
+			got := features(func(k string) string {
+				if k == "TURN_BY_LOCATION" {
+					return tt.turnByLocation
+				}
+				return ""
+			})
+			if got.TurnByLocation != tt.want || got.TripCard || got.OpenMap || got.WalkingView || got.PhoneLocation || got.StartFromHere {
+				t.Fatalf("TURN_BY_LOCATION=%q: features = %+v, want TurnByLocation %v and nothing else", tt.turnByLocation, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

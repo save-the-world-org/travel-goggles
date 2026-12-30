@@ -63,6 +63,11 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   is within 100 m of a walkway, polled from `GET /v1/airports/{code}/here`, and routes with `from=here`. Both read the
   position from the pairing by `X-Pairing-Token`, use it for that request and answer only schematic metres; the
   pairing lives in `App`. Retire by 2027-06-30, two weeks after it is on in production.
+- `TURN_BY_LOCATION`: each route turn's real-world `lat`/`lon` (from `osmmap`'s fit, so only with `OPEN_MAP` on and
+  the map lined up), and the walking view following the shared position: `App` holds the phone's pairing and passes
+  its position in, and `src/progress.ts` turns it into the live feet to the turn and moves on within 15 m or once past
+  it, forward only and with no history entry. The position is compared on the glasses only. Retire by 2027-06-30,
+  two weeks after it is on in production.
 - `DFW_DIRECTIONS`: Dallas/Fort Worth (`data/dfw.json`, Terminals A–E, Skylink legs). While off, `served` in
   `cmd/travel-goggles` drops DFW before serving, so no answer changes; it is not in `GET /v1/features`, since the UI
   never asks for DFW by name. Retire by 2027-07-31, two weeks after it is on in production.
