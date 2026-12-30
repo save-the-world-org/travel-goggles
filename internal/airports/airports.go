@@ -81,6 +81,22 @@ func DistanceKm(a, b LatLon) float64 {
 	return 2 * earthKm * math.Asin(math.Min(1, math.Sqrt(h)))
 }
 
+// earthMetres is the Earth's mean radius, in metres.
+const earthMetres = 6371000.0
+
+// Project answers p in metres east and north of origin (equirectangular: close enough across an airport).
+func Project(p, origin LatLon) Point {
+	k := math.Pi / 180 * earthMetres
+	return Point{(p.Lon - origin.Lon) * k * math.Cos(origin.Lat*math.Pi/180), (p.Lat - origin.Lat) * k}
+}
+
+// Anchor ties the schematic to the Earth: the point of its origin, and the compass bearing of its +y axis (toward
+// the concourses), in degrees clockwise from north.
+type Anchor struct {
+	LatLon
+	RotationDeg float64 `json:"rotationDeg"`
+}
+
 // Airport is one airport's map and walkway graph.
 type Airport struct {
 	Code string `json:"code"`
@@ -96,11 +112,27 @@ type Airport struct {
 	// OSMBounds is the box (south, west, north, east, in degrees) the terminals and gates are fetched from in
 	// OpenStreetMap, or nil where the airport has none.
 	OSMBounds *[4]float64 `json:"osmBounds,omitempty"`
-	Nodes     []Node      `json:"nodes"`
-	Edges     []Edge      `json:"edges"`
-	GateRows  []gateRow   `json:"gateRows"`
+	// Anchor places the schematic on the Earth, or is nil where the airport has none; AnchorSource says where it
+	// comes from.
+	Anchor       *Anchor   `json:"anchor,omitempty"`
+	AnchorSource string    `json:"anchorSource,omitempty"`
+	Nodes        []Node    `json:"nodes"`
+	Edges        []Edge    `json:"edges"`
+	GateRows     []gateRow `json:"gateRows"`
 
 	byID map[string]*Node
+}
+
+// ToMap answers where p lies on the schematic, in metres from its centre point, or false where the airport has no
+// anchor.
+func (a *Airport) ToMap(p LatLon) (Point, bool) {
+	if a.Anchor == nil {
+		return Point{}, false
+	}
+	en := Project(p, a.Anchor.LatLon)
+	r := a.Anchor.RotationDeg * math.Pi / 180
+	c, s := math.Cos(r), math.Sin(r)
+	return Point{en[0]*c - en[1]*s, en[0]*s + en[1]*c}, true
 }
 
 // Node answers the node with the id, or nil.
@@ -214,6 +246,14 @@ func parse(b []byte) (*Airport, error) {
 		return nil, fmt.Errorf("airport %s has no location and its source", a.Code)
 	} else if l.Lat < -90 || l.Lat > 90 || l.Lon < -180 || l.Lon > 180 {
 		return nil, fmt.Errorf("airport %s location %v is out of range", a.Code, l)
+	}
+	if an := a.Anchor; an != nil {
+		if an.Lat < -90 || an.Lat > 90 || an.Lon < -180 || an.Lon > 180 || an.RotationDeg < -360 || an.RotationDeg > 360 {
+			return nil, fmt.Errorf("airport %s anchor %+v is out of range", a.Code, *an)
+		}
+		if a.AnchorSource == "" {
+			return nil, fmt.Errorf("airport %s has an anchor but no anchorSource", a.Code)
+		}
 	}
 	a.byID = map[string]*Node{}
 	for i := range a.Nodes {

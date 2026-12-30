@@ -3,12 +3,15 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/save-the-world-org/travel-goggles/internal/airports"
 	"github.com/save-the-world-org/travel-goggles/internal/pairing"
+	"github.com/save-the-world-org/travel-goggles/internal/route"
 )
 
 // NewPairing is what the glasses get when they make a pairing.
@@ -46,6 +49,42 @@ type getPositionInput struct {
 }
 
 type getPositionOutput struct{ Body SharedPosition }
+
+// Here is where the paired phone is on an airport's map, moved onto the nearest walkway. It carries no latitude or
+// longitude.
+type Here struct {
+	At            airports.Point `json:"at" doc:"The point on the nearest walkway, in metres from the airport's centre point."`
+	Area          string         `json:"area" example:"Main Terminal" doc:"The area the walkway is in."`
+	WalkwayMetres float64        `json:"walkwayMetres" example:"12" doc:"How far the phone is from that walkway, to the metre."`
+}
+
+type hereInput struct {
+	Code  string `path:"code" example:"IAD"`
+	Token string `header:"X-Pairing-Token" doc:"The token the glasses got when they made the pairing."`
+}
+
+type hereOutput struct{ Body Here }
+
+// snapHere reads the position of the pairing with token, places it on a's map and snaps it to the nearest walkway.
+// The position is used for this call and dropped.
+func snapHere(store *pairing.Store, a *airports.Airport, token string) (route.Snapped, error) {
+	p, err := store.Get(token)
+	if errors.Is(err, pairing.ErrUnauthorized) {
+		return route.Snapped{}, huma.Error401Unauthorized("send the token the glasses got when they made the pairing in X-Pairing-Token")
+	}
+	if err != nil {
+		return route.Snapped{}, huma.Error404NotFound("the phone is not sharing its location")
+	}
+	at, ok := a.ToMap(airports.LatLon{Lat: p.Lat, Lon: p.Lon})
+	if !ok {
+		return route.Snapped{}, huma.Error404NotFound(fmt.Sprintf("%s's map is not tied to the Earth yet; pick a starting point", a.Code))
+	}
+	s, ok := route.Snap(a, at)
+	if !ok {
+		return route.Snapped{}, huma.Error404NotFound(fmt.Sprintf("the phone is more than %d m from every walkway at %s; pick a starting point", route.MaxSnapMetres, a.Code))
+	}
+	return s, nil
+}
 
 // registerPairings adds the pairing operations, which relay a phone's position to the glasses in memory only. They
 // answer 404 while on is false.

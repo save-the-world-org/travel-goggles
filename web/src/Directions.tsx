@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useClient, useFeatures, useRoute, type Place } from './api/client'
+import { HERE, useClient, useFeatures, useRoute, type Place } from './api/client'
 import { distance, minutes, UNKNOWN } from './format'
 import { MapView } from './MapView'
 import { Screen } from './Screen'
@@ -12,10 +12,13 @@ export function Directions(props: {
   airport: string
   from: Place
   to: Place
+  // token is the pairing's, which a route from where the phone is needs.
+  token?: string | null
   departure?: string | null
   onWalk?: () => void
 }) {
-  const { airport, from, to, departure, onWalk } = props
+  const { airport, from, to, token, departure, onWalk } = props
+  const here = from.id === HERE
   const now = useNow()
   const client = useClient()
   const detail = useQuery({
@@ -26,7 +29,7 @@ export function Directions(props: {
       return data
     },
   })
-  const route = useRoute(airport, from.id, to.id)
+  const route = useRoute(airport, from.id, to.id, token)
   const r = route.data
   const legs = r?.legs ?? []
   const back = useFocusOnMount<HTMLButtonElement>()
@@ -35,7 +38,7 @@ export function Directions(props: {
   const real = openMap && detail.data?.mapSource === 'openstreetmap'
 
   return (
-    <Screen title={`To ${to.name}`}>
+    <Screen title={here ? `From where you are to ${to.name}` : `To ${to.name}`}>
       <MapView outlines={detail.data?.outlines ?? []} legs={legs} gates={real ? (detail.data?.mapGates ?? []) : []} />
       {real && detail.data?.mapCredit && <p className="text-dim -mt-2 text-xs">{detail.data.mapCredit}</p>}
       {route.isError && <p role="alert">{route.error.message}</p>}
@@ -67,7 +70,7 @@ export function Directions(props: {
         </button>
       </div>
       <p className="text-dim text-xs">
-        From {from.name}.{' '}
+        {here ? 'From where you are, on an estimated map.' : `From ${from.name}.`}{' '}
         {real ? 'Map from OpenStreetMap; route drawn on it' : 'Map is a schematic, not surveyed'}; times assume 1.3 m/s.
       </p>
     </Screen>

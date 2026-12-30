@@ -67,14 +67,106 @@ type Route struct {
 	Turns        []Turn  `json:"turns" doc:"The route's turns, in order, each with the walk to it; the last is the arrival. The feet add up to walkFeet."`
 }
 
+// MaxSnapMetres is how far from a walkway a position may be and still snap to it.
+const MaxSnapMetres = 100
+
+// HereID is the id of the start FindFrom adds at a snapped position; HereName is its name.
+const (
+	HereID   = "here"
+	HereName = "Where you are"
+)
+
+// Snapped is a position moved onto the nearest walking edge.
+type Snapped struct {
+	At       airports.Point // the point on the edge
+	Area     string         // the area of the edge's nearer end
+	Edge     airports.Edge  // the edge, as the airport lists it
+	Fraction float64        // how far along the edge At is, from 0 at its From to 1 at its To
+	Metres   float64        // the distance from the position to At
+}
+
+// Snap moves p onto the nearest walking edge, never a train edge. It answers false when every walkway is more
+// than MaxSnapMetres away.
+func Snap(a *airports.Airport, p airports.Point) (Snapped, bool) {
+	best := Snapped{Metres: math.Inf(1)}
+	for _, e := range a.Edges {
+		if e.Train {
+			continue
+		}
+		from, to := a.Node(e.From), a.Node(e.To)
+		f, at := nearest(p, from.At, to.At)
+		if d := math.Hypot(p[0]-at[0], p[1]-at[1]); d < best.Metres {
+			area := from.Area
+			if f > 0.5 {
+				area = to.Area
+			}
+			best = Snapped{At: at, Area: area, Edge: e, Fraction: f, Metres: d}
+		}
+	}
+	return best, best.Metres <= MaxSnapMetres
+}
+
+// nearest answers the point of the segment u-v closest to p, and how far along the segment it is.
+func nearest(p, u, v airports.Point) (float64, airports.Point) {
+	dx, dy := v[0]-u[0], v[1]-u[1]
+	l2 := dx*dx + dy*dy
+	if l2 == 0 {
+		return 0, u
+	}
+	f := math.Max(0, math.Min(1, ((p[0]-u[0])*dx+(p[1]-u[1])*dy)/l2))
+	return f, airports.Point{u[0] + f*dx, u[1] + f*dy}
+}
+
+// graph is the walkway graph a search runs on: the airport's own, or one with a start split into an edge.
+type graph struct {
+	node  func(id string) *airports.Node
+	edges []airports.Edge
+}
+
+func (g graph) length(e airports.Edge) float64 {
+	p, q := g.node(e.From).At, g.node(e.To).At
+	return math.Hypot(q[0]-p[0], q[1]-p[1])
+}
+
 // Find answers the quickest route from node from to node to, by walking time plus train ride time.
 func Find(a *airports.Airport, from, to string) (*Route, error) {
 	src, dst := a.Node(from), a.Node(to)
 	if src == nil || dst == nil {
 		return nil, fmt.Errorf("unknown place %q or %q", from, to)
 	}
-	adj := map[string][]airports.Edge{}
+	return search(graph{a.Node, a.Edges}, src, dst)
+}
+
+// FindFrom answers the quickest route from the snapped position s to node to. The start is a point named HereName
+// that splits s's edge in two.
+func FindFrom(a *airports.Airport, s Snapped, to string) (*Route, error) {
+	dst := a.Node(to)
+	if dst == nil {
+		return nil, fmt.Errorf("unknown place %q", to)
+	}
+	here := &airports.Node{ID: HereID, Name: HereName, Area: s.Area, At: s.At}
+	edges := make([]airports.Edge, 0, len(a.Edges)+1)
 	for _, e := range a.Edges {
+		if e == s.Edge {
+			edges = append(edges, airports.Edge{From: e.From, To: HereID, Via: e.Via}, airports.Edge{From: HereID, To: e.To, Via: e.Via})
+			continue
+		}
+		edges = append(edges, e)
+	}
+	node := func(id string) *airports.Node {
+		if id == HereID {
+			return here
+		}
+		return a.Node(id)
+	}
+	return search(graph{node, edges}, here, dst)
+}
+
+// search runs Dijkstra from src to dst over g and describes the route.
+func search(g graph, src, dst *airports.Node) (*Route, error) {
+	from, to := src.ID, dst.ID
+	adj := map[string][]airports.Edge{}
+	for _, e := range g.edges {
 		adj[e.From] = append(adj[e.From], e)
 		adj[e.To] = append(adj[e.To], airports.Edge{From: e.To, To: e.From, Via: e.Via, Train: e.Train, RideMinutes: e.RideMinutes})
 	}
@@ -82,7 +174,7 @@ func Find(a *airports.Airport, from, to string) (*Route, error) {
 		if e.Train {
 			return float64(e.RideMinutes) * 60
 		}
-		return a.Length(e) / WalkSpeed
+		return g.length(e) / WalkSpeed
 	}
 
 	dist := map[string]float64{from: 0}
@@ -112,28 +204,28 @@ func Find(a *airports.Airport, from, to string) (*Route, error) {
 	for id := to; id != from; id = prev[id].From {
 		edges = append([]airports.Edge{prev[id]}, edges...)
 	}
-	return describe(a, src, dst, edges), nil
+	return describe(g, src, dst, edges), nil
 }
 
 // describe groups the edges into legs, each walk or one train ride, and sums the figures.
-func describe(a *airports.Airport, src, dst *airports.Node, edges []airports.Edge) *Route {
+func describe(g graph, src, dst *airports.Node, edges []airports.Edge) *Route {
 	r := &Route{From: src.Name, To: dst.Name, Legs: []Leg{}}
 	for i := 0; i < len(edges); {
 		j := i
 		for j < len(edges) && edges[j].Train == edges[i].Train {
 			j++
 		}
-		leg := Leg{Train: edges[i].Train, Path: []airports.Point{a.Node(edges[i].From).At}}
+		leg := Leg{Train: edges[i].Train, Path: []airports.Point{g.node(edges[i].From).At}}
 		via := ""
 		for _, e := range edges[i:j] {
-			leg.Metres += a.Length(e)
+			leg.Metres += g.length(e)
 			leg.RideMinutes += e.RideMinutes
-			leg.Path = append(leg.Path, a.Node(e.To).At)
+			leg.Path = append(leg.Path, g.node(e.To).At)
 			if via == "" {
 				via = e.Via
 			}
 		}
-		end := a.Node(edges[j-1].To)
+		end := g.node(edges[j-1].To)
 		leg.area = end.Area
 		if leg.Train {
 			leg.Step = fmt.Sprintf("Take the AeroTrain to %s (about %d min)", end.Area, leg.RideMinutes)

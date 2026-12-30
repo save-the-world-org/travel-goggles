@@ -61,6 +61,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/airports/{code}/here": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get where the paired phone is, snapped to the nearest walkway
+         * @description Needs the pairing's token in X-Pairing-Token, never in the address. Answers 401 for a missing or unknown token, and 404 while the phone is not sharing, when the airport's map is not tied to the Earth, or when the phone is more than 100 m from every walkway. The position is used for this request only and never answered.
+         */
+        get: operations["get-here"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/airports/{code}/route": {
         parameters: {
             query?: never;
@@ -254,6 +274,8 @@ export interface components {
             openMap: boolean;
             /** @description Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION). */
             phoneLocation: boolean;
+            /** @description Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION). */
+            startFromHere: boolean;
             /** @description The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD). */
             tripCard: boolean;
             /** @description The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW). */
@@ -299,6 +321,27 @@ export interface components {
              * @example https://example.com/errors/example
              */
             type: string;
+        };
+        Here: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Here.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description The area the walkway is in.
+             * @example Main Terminal
+             */
+            area: string;
+            /** @description The point on the nearest walkway, in metres from the airport's centre point. */
+            at: number[] | null;
+            /**
+             * Format: double
+             * @description How far the phone is from that walkway, to the metre.
+             * @example 12
+             */
+            walkwayMetres: number;
         };
         Leg: {
             /**
@@ -609,15 +652,52 @@ export interface operations {
             };
         };
     };
+    "get-here": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The token the glasses got when they made the pairing. */
+                "X-Pairing-Token"?: string;
+            };
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Here"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-route": {
         parameters: {
             query: {
-                /** @description Id of the starting place. */
+                /** @description Id of the starting place, or here for where the paired phone is (START_FROM_HERE). */
                 from: string;
                 /** @description Id of the destination place. */
                 to: string;
             };
-            header?: never;
+            header?: {
+                /** @description With from=here, the token the glasses got when they made the pairing. */
+                "X-Pairing-Token"?: string;
+            };
             path: {
                 code: string;
             };

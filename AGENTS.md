@@ -6,11 +6,13 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 ## Map
 
 - `cmd/travel-goggles`: the binary. No arguments serves on `$PORT`; `openapi` prints the API's description.
-- `internal/airports`: the airports' walking data (`data/*.json`, embedded), gate lookup and suggestions.
+- `internal/airports`: the airports' walking data (`data/*.json`, embedded), gate lookup and suggestions, and
+  `ToMap`, which places a latitude and longitude on the schematic by the airport's estimated `anchor`.
 - `internal/osmmap`: the real outlines and gates from OpenStreetMap (Overpass), lined up with the schematic by
   gate refs, simplified and cached in memory.
 - `internal/pairing`: the in-memory relay of a phone's position to the glasses it is paired with.
-- `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps.
+- `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps;
+  `Snap` moves a point onto the nearest walking edge (never the train, at most 100 m) and `FindFrom` routes from it.
 - `internal/server`: the huma API on `net/http`'s ServeMux, `/metrics`, request logs, and the embedded UI at `/`.
 - `web/`: the glasses' UI, React and TypeScript (strict) on `preact/compat`, Vite, Tailwind (tokens in
   `src/index.css`), TanStack Query, and a client generated from `openapi.yaml` (`src/api/schema.d.ts`).
@@ -57,6 +59,10 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 - `PHONE_LOCATION`: *Use my phone's location* on the airport screen (`src/PhoneLocation.tsx`), the phone page
   (`phone.html`, `src/phone/`) and the `/v1/pairings` relay (`internal/pairing`, memory only; never log a position
   or token). Retire by 2027-04-30, two weeks after it is on in production.
+- `START_FROM_HERE` (on only with `PHONE_LOCATION`): *From where I am* first on the gate step while the paired phone
+  is within 100 m of a walkway, polled from `GET /v1/airports/{code}/here`, and routes with `from=here`. Both read the
+  position from the pairing by `X-Pairing-Token`, use it for that request and answer only schematic metres; the
+  pairing lives in `App`. Retire by 2027-06-30, two weeks after it is on in production.
 
 ## Likes and dislikes
 

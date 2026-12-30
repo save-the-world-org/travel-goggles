@@ -205,10 +205,9 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 	return m, nil
 }
 
-// project answers lat, lon in metres east and north of lat0, lon0 (equirectangular: close enough across an airport).
+// project answers lat, lon in metres east and north of lat0, lon0, by airports.Project.
 func project(lat, lon, lat0, lon0 float64) airports.Point {
-	k := math.Pi / 180 * earthRadius
-	return airports.Point{(lon - lon0) * k * math.Cos(lat0*math.Pi/180), (lat - lat0) * k}
+	return airports.Project(airports.LatLon{Lat: lat, Lon: lon}, airports.LatLon{Lat: lat0, Lon: lon0})
 }
 
 // unproject is project's inverse.

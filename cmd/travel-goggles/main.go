@@ -111,6 +111,8 @@ func run(args []string, log *slog.Logger) error {
 //	                production
 //	PHONE_LOCATION  sharing the phone's location with the glasses; retire by 2027-04-30, two weeks after it is on in
 //	                production
+//	START_FROM_HERE directions from where the phone is, which needs PHONE_LOCATION too; retire by 2027-06-30, two
+//	                weeks after it is on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
@@ -121,5 +123,6 @@ func features(getenv func(string) string) server.Features {
 		OpenMap:       on("OPEN_MAP"),
 		WalkingView:   on("WALKING_VIEW"),
 		PhoneLocation: on("PHONE_LOCATION"),
+		StartFromHere: on("START_FROM_HERE") && on("PHONE_LOCATION"),
 	}
 }

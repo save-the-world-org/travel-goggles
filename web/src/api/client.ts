@@ -44,17 +44,28 @@ export function useFeatures(): Features {
     openMap: q.data?.openMap === true,
     walkingView: q.data?.walkingView === true,
     phoneLocation: q.data?.phoneLocation === true,
+    startFromHere: q.data?.startFromHere === true,
   }
 }
 
+export type Here = components['schemas']['Here']
+
+// HERE is the starting place that is where the paired phone is, snapped to the nearest walkway.
+export const HERE = 'here'
+
 // useRoute answers the route between two places; the directions and walking views share it, so it is asked once.
-export function useRoute(airport: string, from: string, to: string) {
+// A route from HERE needs the pairing's token, sent in a header and never in the address.
+export function useRoute(airport: string, from: string, to: string, token?: string | null) {
   const client = useClient()
   return useQuery({
     queryKey: ['route', airport, from, to],
     queryFn: async () => {
       const { data, error } = await client.GET('/v1/airports/{code}/route', {
-        params: { path: { code: airport }, query: { from, to } },
+        params: {
+          path: { code: airport },
+          query: { from, to },
+          ...(from === HERE && token ? { header: { 'X-Pairing-Token': token } } : {}),
+        },
       })
       if (error) throw new Error(error.detail ?? 'Could not find a route')
       return data

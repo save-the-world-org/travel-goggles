@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useClient, type Client, type GateNotFound, type Place } from './api/client'
+import { HERE, useClient, type Client, type GateNotFound, type Here, type Place } from './api/client'
 import { Screen } from './Screen'
 import { useFocusOnMount } from './focus'
+import { POLL_MS } from './PhoneLocation'
 
 type Lookup = { place: Place } | { unknown: string; suggestions: string[] }
 
@@ -83,13 +84,30 @@ function GateForm(props: { airport: string; label: string; onPlace: (p: Place) =
 export function GateStep(props: {
   airport: string
   gate: Place | null
+  // token is the pairing's while START_FROM_HERE is on and the phone is paired; without it, there is no From where I am.
+  token?: string | null
   onGate: (p: Place | null) => void
   onStart: (p: Place) => void
   // onTrip opens the trip card; without it, there is no Trip button.
   onTrip?: () => void
 }) {
-  const { airport, gate, onGate, onStart, onTrip } = props
+  const { airport, gate, token, onGate, onStart, onTrip } = props
   const client = useClient()
+  // Where the phone is, snapped to a walkway, polled so a stop shows within one poll. Null while it is not sharing,
+  // is far from every walkway, or the pairing has lapsed.
+  const hereQuery = useQuery({
+    queryKey: ['here', airport, token],
+    enabled: !!gate && !!token,
+    refetchInterval: POLL_MS,
+    retry: false,
+    queryFn: async (): Promise<Here | null> => {
+      const { data } = await client.GET('/v1/airports/{code}/here', {
+        params: { path: { code: airport }, header: { 'X-Pairing-Token': token! } },
+      })
+      return data ?? null
+    },
+  })
+  const here = token && !hereQuery.isError ? (hereQuery.data ?? null) : null
   const detail = useQuery({
     queryKey: ['airport', airport],
     queryFn: async () => {
@@ -99,7 +117,9 @@ export function GateStep(props: {
     },
   })
   const starts = (detail.data?.places ?? []).filter((p) => p.kind !== 'gate')
-  const first = useFocusOnMount<HTMLButtonElement>(!!gate && starts.length > 0)
+  // The first choice has focus: From where I am while it shows, else the first starting point.
+  const hereButton = useFocusOnMount<HTMLButtonElement>(!!gate && !!here)
+  const first = useFocusOnMount<HTMLButtonElement>(!!gate && starts.length > 0 && !here)
 
   return (
     <Screen title={gate ? `${gate.name}: from where?` : `${airport}: your gate`}>
@@ -122,6 +142,19 @@ export function GateStep(props: {
           </p>
           {detail.isError && <p role="alert">{detail.error.message}</p>}
           <ul className="flex flex-col gap-1">
+            {here && (
+              <li>
+                <button
+                  type="button"
+                  className="choice"
+                  ref={hereButton}
+                  onClick={() => onStart({ id: HERE, name: 'Where you are', kind: 'checkpoint', area: here.area, at: here.at })}
+                >
+                  From where I am
+                  <span className="text-dim ml-3">{here.area}</span>
+                </button>
+              </li>
+            )}
             {starts.map((p, i) => (
               <li key={p.id}>
                 <button type="button" className="choice" ref={i === 0 ? first : undefined} onClick={() => onStart(p)}>
