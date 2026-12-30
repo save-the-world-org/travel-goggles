@@ -1,8 +1,8 @@
 # travel-goggles
 
 Travel Goggles: walking directions to your gate on Ray-Ban Display glasses. Pick the airport (Washington Dulles,
-IAD, and Dallas/Fort Worth, DFW, behind `DFW_DIRECTIONS`), type your gate, pick where you are starting from (a
-security checkpoint, a station of the airport's train, the AeroTrain or the Skylink, or a gate), and see the route on a map of the terminal with the distance on foot, about how long it takes, and the steps.
+IAD, Dallas/Fort Worth, DFW, behind `DFW_DIRECTIONS`, and Brisbane, BNE, behind `BNE_DIRECTIONS`), type your gate, pick where you are starting from (a
+security checkpoint, a station of the airport's train, the AeroTrain, the Skylink or the Airtrain, or a gate), and see the route on a map of the terminal with the distance on foot, about how long it takes, and the steps.
 No sign-in: anyone with the address can open it (see `docs/decisions/0001-stack.md`).
 
 ## Run it locally
@@ -53,6 +53,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
 | `DFW_DIRECTIONS` | `false` | Release flag: serve Dallas/Fort Worth (DFW) with its Skylink legs; while off, DFW is not listed and `GET /v1/airports/DFW` answers 404. Retire by 2027-07-31. |
 | `WAITING_VIEW` | `false` | Release flag: the waiting view, only the gate and the time boarding starts on a black screen, from a Waiting button on every screen, and by itself once per route on reaching the gate (with `WALKING_VIEW` and `TURN_BY_LOCATION`); one press goes back. Adds an optional Gate to the trip card, kept on the glasses. Retire by 2027-06-30. |
+| `BNE_DIRECTIONS` | `false` | Release flag: serve Brisbane (BNE), its International and Domestic Terminals joined by an Airtrain leg; while off, BNE is not listed and `GET /v1/airports/BNE` answers 404. Retire by 2027-08-31. |
 | `BOARDING_VIEW` | `false` | Release flag, on only with `TRIP_CARD`: optional Seat and Group on the trip card, kept on the glasses and never sent, and a boarding view that opens by itself once per departure when boarding starts (40 min before), showing the gate and flight and the seat and group in large type; one press goes back, to the map when it opened over walking or waiting. Retire by 2027-07-31. |
 
 ## How it ships
@@ -68,9 +69,11 @@ Goggles from the glasses' apps.
 
 ## Airport data
 
-`internal/airports/data/iad.json` and `dfw.json` are schematics of IAD and of DFW's Terminals A to E traced by hand,
-not surveyed, and their train ride times (`trainName`: AeroTrain, Skylink) are estimates; each says so in the file.
-A file with train edges must name its train, or loading fails. Its `location` is the FAA's published airport reference point, used only to sort
+`internal/airports/data/iad.json`, `dfw.json` and `bne.json` are schematics of IAD, of DFW's Terminals A to E and of
+BNE's International and Domestic Terminals traced by hand, not surveyed, and their train ride times (`trainName`:
+AeroTrain, Skylink, Airtrain, the Airtrain's including an average wait) are estimates; each says so in the file. BNE's
+terminals are joined only by the Airtrain, never by a walk.
+A file with train edges must name its train, or loading fails. Its `location` is the airport's published reference point, used only to sort
 airports by distance; every airport file must carry one, or loading fails. Nothing a traveler types is stored. With
 `OPEN_MAP` on, the map's outlines come from OpenStreetMap (© OpenStreetMap contributors, ODbL), fetched by the
 server, kept in memory for a day and never written to disk; the route still follows the schematic's walkways.

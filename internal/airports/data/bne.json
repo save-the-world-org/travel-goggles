@@ -1,0 +1,46 @@
+{
+  "code": "BNE",
+  "name": "Brisbane",
+  "city": "Brisbane, Queensland",
+  "location": { "lat": -27.3842, "lon": 153.1175 },
+  "locationSource": "The published aerodrome reference point for Brisbane Airport (about 27°23'03\"S 153°07'03\"E, Airservices Australia's aerodrome data), rounded to four decimal places. Used only to sort airports by distance, not to place anything on the terminal map.",
+  "source": "Schematic traced by hand from the airport's published terminal maps as of December 2026, the International Terminal and the Domestic Terminal: metres from a point midway between the two terminals, x east, y north. The terminals are about 2.2 km apart and are not a walk apart. Each terminal is drawn with one security checkpoint (the terminals have more) and two piers of gates fanning west from it; gates are spaced evenly along each pier, not every number in a range may be in use, and gate numbers change. Estimated, not surveyed; to be replaced by measured walkways (OpenStreetMap, ODbL).",
+  "trainName": "Airtrain",
+  "trainSource": "Airtrain ride times between the terminal stations are estimates: about 2 minutes on the train plus an average wait of about 8 minutes for a train every 15 minutes, folded into one 10-minute ride, so the wait is not added again. The Airtrain charges a fare between the terminals. Not measured.",
+  "osmBounds": [-27.412, 153.105, -27.377, 153.133],
+  "osmBoundsSource": "Estimated box around the International and Domestic Terminals, for the OpenStreetMap fetch behind OPEN_MAP.",
+  "anchor": { "lat": -27.3945, "lon": 153.1195, "rotationDeg": 0 },
+  "anchorSource": "Estimated, not surveyed: the schematic's centre taken as a point midway between the two terminals, read off the published maps, and its y axis as due north. May be a hundred metres or more off; used only to snap a shared phone position to the nearest walkway (START_FROM_HERE).",
+  "outlines": [
+    { "name": "Domestic Terminal", "points": [[-450, 1500], [-60, 1180], [170, 1180], [170, 1020], [-60, 1020], [-450, 700]] },
+    { "name": "International Terminal", "points": [[-380, -870], [20, -1040], [180, -1040], [180, -1160], [20, -1160], [-380, -1330]] }
+  ],
+  "nodes": [
+    { "id": "sec-dom", "name": "Domestic Terminal security", "kind": "checkpoint", "area": "Domestic Terminal", "at": [60, 1100] },
+    { "id": "sec-intl", "name": "International Terminal security", "kind": "checkpoint", "area": "International Terminal", "at": [130, -1100] },
+
+    { "id": "st-dom", "name": "Airtrain, Domestic Terminal", "kind": "station", "area": "Domestic Terminal", "at": [260, 1100] },
+    { "id": "st-intl", "name": "Airtrain, International Terminal", "kind": "station", "area": "International Terminal", "at": [330, -1100] },
+
+    { "id": "dom-hub", "area": "Domestic Terminal", "at": [-100, 1100] },
+    { "id": "dom-n", "area": "Domestic Terminal", "at": [-400, 1450] },
+    { "id": "dom-s", "area": "Domestic Terminal", "at": [-400, 750] },
+
+    { "id": "intl-hub", "area": "International Terminal", "at": [40, -1100] },
+    { "id": "intl-nw", "area": "International Terminal", "at": [-350, -900] },
+    { "id": "intl-sw", "area": "International Terminal", "at": [-350, -1300] }
+  ],
+  "edges": [
+    { "from": "st-dom", "to": "sec-dom" },
+    { "from": "sec-dom", "to": "dom-hub", "via": "Domestic Terminal security" },
+    { "from": "st-intl", "to": "sec-intl" },
+    { "from": "sec-intl", "to": "intl-hub", "via": "International Terminal security" },
+    { "from": "st-intl", "to": "st-dom", "train": true, "rideMinutes": 10 }
+  ],
+  "gateRows": [
+    { "area": "Domestic Terminal", "prefix": "", "first": 1, "last": 14, "from": "dom-hub", "to": "dom-n" },
+    { "area": "Domestic Terminal", "prefix": "", "first": 31, "last": 48, "from": "dom-hub", "to": "dom-s" },
+    { "area": "International Terminal", "prefix": "", "first": 75, "last": 82, "from": "intl-hub", "to": "intl-nw" },
+    { "area": "International Terminal", "prefix": "", "first": 83, "last": 91, "from": "intl-hub", "to": "intl-sw" }
+  ]
+}

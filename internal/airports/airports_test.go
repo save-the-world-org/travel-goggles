@@ -114,6 +114,59 @@ func TestDFW(t *testing.T) {
 	}
 }
 
+// BNE's starting points are each terminal's checkpoint and Airtrain station, named with the terminal; its gates are
+// plain numbers, 99 suggests the closest of them, and no walking edge joins the two terminals.
+func TestBNE(t *testing.T) {
+	all, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := all["BNE"]
+	if a == nil || a.Name != "Brisbane" || a.TrainName != "Airtrain" {
+		t.Fatalf("BNE = %+v, want Brisbane loaded with the Airtrain", a)
+	}
+	kinds := map[string]int{}
+	areas := map[string]int{}
+	for _, p := range a.Places() {
+		kinds[p.Kind]++
+		areas[p.Area]++
+		if p.Kind != KindGate && !strings.Contains(p.Name, p.Area) {
+			t.Errorf("%s does not name its terminal, %s", p.Name, p.Area)
+		}
+	}
+	if kinds[KindCheckpoint] != 2 || kinds[KindStation] != 2 || kinds[KindGate] < 40 {
+		t.Fatalf("places by kind = %v", kinds)
+	}
+	if len(areas) != 2 || areas["International Terminal"] == 0 || areas["Domestic Terminal"] == 0 {
+		t.Fatalf("places by terminal = %v", areas)
+	}
+	if g, _ := a.Gate("78"); g == nil || g.ID != "gate-78" || g.Name != "Gate 78" || g.Area != "International Terminal" {
+		t.Fatalf("Gate(78) = %+v", g)
+	}
+	if g, _ := a.Gate("5"); g == nil || g.Area != "Domestic Terminal" {
+		t.Fatalf("Gate(5) = %+v", g)
+	}
+	if g, sugg := a.Gate("99"); g != nil || !slices.Equal(sugg, []string{"91", "90", "89"}) {
+		t.Fatalf("Gate(99) = %v, suggests %v; want BNE's closest gates", g, sugg)
+	}
+	trains := 0
+	for _, e := range a.Edges {
+		if e.Train {
+			trains++
+			continue
+		}
+		if from, to := a.Node(e.From), a.Node(e.To); from.Area != to.Area {
+			t.Errorf("walking edge %s-%s joins %s and %s", e.From, e.To, from.Area, to.Area)
+		}
+	}
+	if trains != 1 {
+		t.Fatalf("%d train edges, want the one Airtrain transfer", trains)
+	}
+	if !strings.Contains(a.Source, "Estimated") || !strings.Contains(a.TrainSource, "estimates") || !strings.Contains(a.AnchorSource, "Estimated") {
+		t.Fatal("BNE's hand-traced data is not marked estimated")
+	}
+}
+
 func TestDistanceKm(t *testing.T) {
 	near := LatLon{Lat: 38.9531, Lon: -77.4565}
 	tests := []struct {

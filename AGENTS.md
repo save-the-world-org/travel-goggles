@@ -79,6 +79,9 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   `WALKING_VIEW` and `TURN_BY_LOCATION` it opens by itself once per route when the shared position is within 15 m of
   the arrival (`arrived` in `src/progress.ts`). The gate is the trip card's optional Gate (kept on the glasses), else
   the gate being walked to, else "—". Retire by 2027-06-30, two weeks after it is on in production.
+- `BNE_DIRECTIONS`: Brisbane (`data/bne.json`, International and Domestic Terminals, joined only by an Airtrain leg
+  between their landside stations; each terminal's gates are reached through its own security). Dropped by `served`
+  while off, as DFW is; not in `GET /v1/features`. Retire by 2027-08-31, two weeks after it is on in production.
 - `BOARDING_VIEW` (on only with `TRIP_CARD`): optional Seat and Group fields on the trip card, kept with the trip in
   the glasses' `localStorage` and never sent, and the boarding view (`src/BoardingView.tsx`): the gate and flight,
   then the seat and group in large type, left out when not typed, the whole screen one Back button. `App` opens it by
