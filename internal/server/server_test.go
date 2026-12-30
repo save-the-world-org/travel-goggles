@@ -225,12 +225,14 @@ func TestAirportMapFallsBackWithOneWarning(t *testing.T) {
 // sends (2000).
 func TestAirportMapSizeAndTime(t *testing.T) {
 	h := handlerOpts(t, Options{Features: Features{OpenMap: true}, OpenMap: fakeMap{n: 2000}})
-	start := time.Now()
-	status, body := get(t, h, "/v1/airports/IAD")
-	took := time.Since(start)
-	t.Logf("GET /v1/airports/IAD: %d, %d bytes, %s", status, len(body), took)
-	if status != http.StatusOK || len(body) >= 60<<10 || took >= time.Second {
-		t.Fatalf("status %d, %d bytes, %s; want 200, under 60 KB, under 1 s", status, len(body), took)
+	for _, code := range []string{"IAD", "DFW"} {
+		start := time.Now()
+		status, body := get(t, h, "/v1/airports/"+code)
+		took := time.Since(start)
+		t.Logf("GET /v1/airports/%s: %d, %d bytes, %s", code, status, len(body), took)
+		if status != http.StatusOK || len(body) >= 60<<10 || took >= time.Second {
+			t.Fatalf("%s: status %d, %d bytes, %s; want 200, under 60 KB, under 1 s", code, status, len(body), took)
+		}
 	}
 }
 
@@ -257,6 +259,10 @@ func TestEndpoints(t *testing.T) {
 		{"/v1/airports/IAD/route?from=sec-east&to=gate-b41", 200, []string{"Take the AeroTrain to Concourse B", `"walkMetres"`, `"turns":[`, `"direction":"train"`, `"direction":"arrive"`}},
 		{"/v1/airports/IAD/route?from=sec-east&to=mt-hub", 404, []string{"place mt-hub is not known"}},
 		{"/v1/airports/IAD/route?from=sec-east", 422, nil},
+		{"/v1/airports", 200, []string{`"code":"DFW"`, `"name":"Dallas/Fort Worth International"`}},
+		{"/v1/airports/DFW", 200, []string{`"Terminal A security"`, `"Skylink, Terminal D north"`, `"kind":"station"`}},
+		{"/v1/airports/DFW/gates/d20", 200, []string{`"id":"gate-d20"`, `"area":"Terminal D"`}},
+		{"/v1/airports/DFW/route?from=sec-a&to=gate-d20", 200, []string{"Take the Skylink to Terminal D (about ", "Train to Terminal D, about ", `"walkMetres"`, `"direction":"arrive"`}},
 		{"/metrics", 200, []string{`travel_goggles_build_info{version="test"} 1`}},
 	}
 	for _, tt := range tests {
@@ -285,6 +291,14 @@ func TestUnknownGateSuggests(t *testing.T) {
 	}
 	if !strings.Contains(p.Detail, "gate Z99 is not known at IAD") || len(p.Suggestions) == 0 || !slices.Contains(p.Suggestions, "B69") {
 		t.Fatalf("problem = %+v", p)
+	}
+	status, body = get(t, handler(t), "/v1/airports/DFW/gates/D99")
+	p = GateNotFound{}
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		t.Fatal(err)
+	}
+	if status != http.StatusNotFound || !strings.Contains(p.Detail, "gate D99 is not known at DFW") || !slices.Contains(p.Suggestions, "D39") {
+		t.Fatalf("DFW D99: status %d, problem = %+v", status, p)
 	}
 }
 

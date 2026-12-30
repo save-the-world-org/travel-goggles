@@ -90,7 +90,7 @@ export interface paths {
         };
         /**
          * Get walking directions between two places
-         * @description The quickest route by walking time (1.3 m/s) plus AeroTrain ride time.
+         * @description The quickest route by walking time (1.3 m/s) plus the airport's train ride time.
          */
         get: operations["get-route"];
         put?: never;
@@ -360,7 +360,7 @@ export interface components {
             rideMinutes?: number;
             /** @description The direction for this leg. */
             step: string;
-            /** @description True for an AeroTrain ride, false for a walk. */
+            /** @description True for a ride on the airport's train, false for a walk. */
             train: boolean;
         };
         ListAirportsOutputBody: {
@@ -471,7 +471,7 @@ export interface components {
             to: string;
             /**
              * Format: int64
-             * @description AeroTrain ride time of all the train legs.
+             * @description Ride time on the airport's train of all the train legs.
              */
             trainMinutes: number;
             /** @description The route's turns, in order, each with the walk to it; the last is the arrival. The feet add up to walkFeet. */
@@ -525,7 +525,7 @@ export interface components {
             /** @description Where the turn happens, in metres from the airport's centre point: the corner, the station the train leaves from, or the gate. */
             at: number[] | null;
             /**
-             * @description What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive.
+             * @description What to do at the turn: turn left or right, go straight on through a jog, board the airport's train, or arrive.
              * @enum {string}
              */
             direction: "left" | "right" | "straight" | "train" | "arrive";

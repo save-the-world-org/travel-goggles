@@ -1,8 +1,8 @@
 # travel-goggles
 
 Travel Goggles: walking directions to your gate on Ray-Ban Display glasses. Pick the airport (Washington Dulles,
-IAD, for now), type your gate, pick where you are starting from (a security checkpoint, an AeroTrain station or a
-gate), and see the route on a map of the terminal with the distance on foot, about how long it takes, and the steps.
+IAD, and Dallas/Fort Worth, DFW, behind `DFW_DIRECTIONS`), type your gate, pick where you are starting from (a
+security checkpoint, a station of the airport's train, the AeroTrain or the Skylink, or a gate), and see the route on a map of the terminal with the distance on foot, about how long it takes, and the steps.
 No sign-in: anyone with the address can open it (see `docs/decisions/0001-stack.md`).
 
 ## Run it locally
@@ -33,7 +33,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
   The relay lives in one copy of the app; a second replica would split pairings between them.
 - `GET /v1/airports/{code}`: the airport's map (building outlines, in metres) and the places a traveler can pick.
 - `GET /v1/airports/{code}/gates/{gate}`: a gate by the name typed; 404 with `suggestions` when there is no such gate.
-- `GET /v1/airports/{code}/route?from=&to=`: the quickest route, by walking time at 1.3 m/s plus AeroTrain ride time.
+- `GET /v1/airports/{code}/route?from=&to=`: the quickest route, by walking time at 1.3 m/s plus the airport's train ride time.
 - `GET /v1/features`: the release flags that are on, such as `{"tripCard": false}`. It carries no traveler data.
 - `GET /metrics`: Prometheus metrics. `/openapi.json` and `/openapi.yaml`: the API's description.
 
@@ -51,6 +51,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `TURN_BY_LOCATION` | `false` | Release flag: with a position shared (`PHONE_LOCATION`) accurate to 50 m, the walking view counts the feet down to the next turn and moves on by itself within 15 m of it or once past it; Next still works. Each route turn gets its real-world latitude and longitude for this, only when `OPEN_MAP` is on and the map lines up; otherwise the view stays on taps. The position is compared on the glasses only. Retire by 2027-06-30. |
 | `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API the real map is fetched from, while `OPEN_MAP` is on. |
 | `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
+| `DFW_DIRECTIONS` | `false` | Release flag: serve Dallas/Fort Worth (DFW) with its Skylink legs; while off, DFW is not listed and `GET /v1/airports/DFW` answers 404. Retire by 2027-07-31. |
 
 ## How it ships
 
@@ -65,8 +66,9 @@ Goggles from the glasses' apps.
 
 ## Airport data
 
-`internal/airports/data/iad.json` is a schematic of IAD traced by hand, not surveyed, and AeroTrain ride times are
-estimates; both say so in the file. Its `location` is the FAA's published airport reference point, used only to sort
+`internal/airports/data/iad.json` and `dfw.json` are schematics of IAD and of DFW's Terminals A to E traced by hand,
+not surveyed, and their train ride times (`trainName`: AeroTrain, Skylink) are estimates; each says so in the file.
+A file with train edges must name its train, or loading fails. Its `location` is the FAA's published airport reference point, used only to sort
 airports by distance; every airport file must carry one, or loading fails. Nothing a traveler types is stored. With
 `OPEN_MAP` on, the map's outlines come from OpenStreetMap (© OpenStreetMap contributors, ODbL), fetched by the
 server, kept in memory for a day and never written to disk; the route still follows the schematic's walkways.

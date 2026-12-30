@@ -82,6 +82,38 @@ func TestPlaces(t *testing.T) {
 	}
 }
 
+// DFW's starting points are its checkpoints and Skylink stations, each named with its terminal, and D99 suggests
+// DFW's closest D gates.
+func TestDFW(t *testing.T) {
+	all, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := all["DFW"]
+	if a == nil || a.TrainName != "Skylink" {
+		t.Fatalf("DFW = %+v, want it loaded with the Skylink", a)
+	}
+	kinds := map[string]int{}
+	for _, p := range a.Places() {
+		kinds[p.Kind]++
+		if p.Kind != KindGate && !strings.Contains(p.Name, p.Area) {
+			t.Errorf("%s does not name its terminal, %s", p.Name, p.Area)
+		}
+	}
+	if kinds[KindCheckpoint] != 5 || kinds[KindStation] != 10 || kinds[KindGate] < 150 {
+		t.Fatalf("places by kind = %v", kinds)
+	}
+	if g, _ := a.Gate("d20"); g == nil || g.Area != "Terminal D" {
+		t.Fatalf("Gate(d20) = %+v", g)
+	}
+	if g, sugg := a.Gate("D99"); g != nil || !slices.Equal(sugg, []string{"D39", "D29", "D19"}) {
+		t.Fatalf("Gate(D99) = %v, suggests %v; want DFW's closest D gates", g, sugg)
+	}
+	if !strings.Contains(a.Source, "Estimated") || !strings.Contains(a.TrainSource, "estimates") || !strings.Contains(a.AnchorSource, "Estimated") {
+		t.Fatal("DFW's hand-traced data is not marked estimated")
+	}
+}
+
 func TestDistanceKm(t *testing.T) {
 	near := LatLon{Lat: 38.9531, Lon: -77.4565}
 	tests := []struct {
@@ -145,7 +177,8 @@ func TestParseRejectsBadData(t *testing.T) {
 	const at = `"location":{"lat":1,"lon":2},"locationSource":"s",`
 	tests := map[string]string{
 		"unknown edge end":   `{"code":"X",` + at + `"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"b"}]}`,
-		"train no time":      `{"code":"X",` + at + `"nodes":[{"id":"a"},{"id":"b"}],"edges":[{"from":"a","to":"b","train":true}]}`,
+		"train no time":      `{"code":"X",` + at + `"trainName":"T","nodes":[{"id":"a"},{"id":"b"}],"edges":[{"from":"a","to":"b","train":true}]}`,
+		"train no name":      `{"code":"X",` + at + `"nodes":[{"id":"a"},{"id":"b"}],"edges":[{"from":"a","to":"b","train":true,"rideMinutes":2}]}`,
 		"duplicate node":     `{"code":"X",` + at + `"nodes":[{"id":"a"},{"id":"a"}]}`,
 		"unknown row end":    `{"code":"X",` + at + `"nodes":[{"id":"a"}],"gateRows":[{"prefix":"A","first":1,"last":2,"from":"a","to":"z"}]}`,
 		"no location":        `{"code":"X","nodes":[{"id":"a"}]}`,
@@ -162,7 +195,12 @@ func TestParseRejectsBadData(t *testing.T) {
 			}
 		})
 	}
-	if _, err := parse([]byte(`{"code":"X",` + at + `"nodes":[{"id":"a"}]}`)); err != nil {
-		t.Fatalf("parse rejected good data: %v", err)
+	for _, good := range []string{
+		`{"code":"X",` + at + `"nodes":[{"id":"a"}]}`,
+		`{"code":"X",` + at + `"trainName":"T","nodes":[{"id":"a"},{"id":"b"}],"edges":[{"from":"a","to":"b","train":true,"rideMinutes":2}]}`,
+	} {
+		if _, err := parse([]byte(good)); err != nil {
+			t.Fatalf("parse rejected good data %s: %v", good, err)
+		}
 	}
 }

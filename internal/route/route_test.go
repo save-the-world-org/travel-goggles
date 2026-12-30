@@ -1,6 +1,7 @@
 package route
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -59,10 +60,25 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// Every gate is reachable from every starting point, the distance shown is the walking legs' length to within 1%,
-// and the time is that distance at 1.3 m/s rounded up to the minute plus the train legs' ride time.
+// At every airport the binary carries, every gate is reachable from every starting point, the distance shown is the
+// walking legs' length to within 1%, and the time is that distance at 1.3 m/s rounded up to the minute plus the
+// train legs' ride time.
 func TestEveryRouteAddsUp(t *testing.T) {
-	a := iad(t)
+	all, err := airports.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"IAD", "DFW"} {
+		if all[code] == nil {
+			t.Fatalf("%s is not loaded", code)
+		}
+	}
+	for code, a := range all {
+		t.Run(code, func(t *testing.T) { everyRouteAddsUp(t, a) })
+	}
+}
+
+func everyRouteAddsUp(t *testing.T, a *airports.Airport) {
 	for _, from := range a.Places() {
 		for _, to := range a.Places() {
 			if to.Kind != airports.KindGate {
@@ -305,6 +321,64 @@ func TestRound(t *testing.T) {
 		if got := Round(in); got != want {
 			t.Errorf("Round(%v) = %s, want %s", in, got, want)
 		}
+	}
+}
+
+// At DFW, from Terminal A security to gate D20 takes the Skylink: the terminals are joined airside only by it.
+func TestDFWAToD20(t *testing.T) {
+	all, err := airports.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := all["DFW"]
+	if a == nil {
+		t.Fatal("DFW is not loaded")
+	}
+	r, err := Find(a, "sec-a", "gate-d20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%s → %s: %.0f m, %d min", r.From, r.To, r.WalkMetres, r.Minutes)
+	for _, l := range r.Legs {
+		t.Logf("  %s", l.Step)
+	}
+	if r.From != "Terminal A security" || r.To != "Gate D20" || r.WalkMetres <= 0 || r.TrainMinutes <= 0 || r.Minutes != r.WalkMinutes+r.TrainMinutes {
+		t.Fatalf("route %+v", r)
+	}
+	var trains []string
+	for _, l := range r.Legs {
+		if l.Train {
+			trains = append(trains, l.Step)
+		}
+	}
+	if want := fmt.Sprintf("Take the Skylink to Terminal D (about %d min)", r.TrainMinutes); len(trains) != 1 || trains[0] != want {
+		t.Fatalf("train steps %q, want one %q", trains, want)
+	}
+	var turn *Turn
+	for i := range r.Turns {
+		if r.Turns[i].Direction == TurnTrain {
+			turn = &r.Turns[i]
+		}
+	}
+	if want := fmt.Sprintf("Train to Terminal D, about %d min", r.TrainMinutes); turn == nil || turn.Step != want {
+		t.Fatalf("train turn %+v, want %q", turn, want)
+	}
+}
+
+// The train step names the airport's own train, not IAD's.
+func TestTrainStepNamesTheAirportsTrain(t *testing.T) {
+	a := iad(t)
+	if r, err := Find(a, "sec-east", "gate-b41"); err != nil || !strings.Contains(r.Legs[1].Step, "Take the AeroTrain to Concourse B (about 3 min)") {
+		t.Fatalf("IAD route %+v, %v: want the AeroTrain", r, err)
+	}
+	other := *a
+	other.TrainName = "Skylink"
+	r, err := Find(&other, "sec-east", "gate-b41")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Take the Skylink to Concourse B (about 3 min)"; r.Legs[1].Step != want {
+		t.Fatalf("train step = %q, want %q", r.Legs[1].Step, want)
 	}
 }
 

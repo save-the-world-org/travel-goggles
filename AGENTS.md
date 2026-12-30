@@ -41,7 +41,7 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 - No sign-in and nothing stored: the traveler's confirmation code and flight details stay on their glasses and
   phone (the owner's decision, 2026-12-28).
 - Airport walkways ship in the binary; there is no database yet. Mark hand-traced or estimated data as such in the
-  file. The map's outlines may be fetched from OpenStreetMap while running, behind `OPEN_MAP` (`internal/osmmap`,
+  file. A file with train edges names its train (`trainName`), which the route's steps use. The map's outlines may be fetched from OpenStreetMap while running, behind `OPEN_MAP` (`internal/osmmap`,
   `docs/decisions/0002-open-map.md`): held in memory only, credited on screen, the schematic when it fails.
 
 ## Flags
@@ -68,6 +68,9 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   its position in, and `src/progress.ts` turns it into the live feet to the turn and moves on within 15 m or once past
   it, forward only and with no history entry. The position is compared on the glasses only. Retire by 2027-06-30,
   two weeks after it is on in production.
+- `DFW_DIRECTIONS`: Dallas/Fort Worth (`data/dfw.json`, Terminals A–E, Skylink legs). While off, `served` in
+  `cmd/travel-goggles` drops DFW before serving, so no answer changes; it is not in `GET /v1/features`, since the UI
+  never asks for DFW by name. Retire by 2027-07-31, two weeks after it is on in production.
 
 ## Likes and dislikes
 
