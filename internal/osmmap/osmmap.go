@@ -60,15 +60,25 @@ type Map struct {
 	// Airport with them placed too (OPEN_MAP_PLACES), or nil when Airport is.
 	Places     map[string]airports.Point
 	WithPlaces *airports.Airport
-	dropped    []string   // the gates left out of Placed for sitting too far off, logged with the fetch
-	unplaced   []unplaced // the checkpoints and stations left out of Places, logged with the fetch
+	// WithCorridors is WithPlaces with each walking edge along OpenStreetMap's indoor walkways where they fit it
+	// (OPEN_MAP_CORRIDORS), or nil when OpenStreetMap has no walkways there or WithPlaces is nil. Corridors counts
+	// the edges that follow them.
+	WithCorridors *airports.Airport
+	Corridors     int
+	dropped       []string   // the gates left out of Placed for sitting too far off, logged with the fetch
+	unplaced      []unplaced // the checkpoints and stations left out of Places, logged with the fetch
+	straight      []string   // the walking edges no corridor fits, with why, logged with the fetch
+	walkways      int        // the walkway ways found, logged with the fetch
 }
 
 type unplaced struct{ name, why string }
 
-// Route answers the airport the route runs on once the map lines up: WithPlaces when places is on and there is one,
-// else Airport, which may be nil.
-func (m *Map) Route(places bool) *airports.Airport {
+// Route answers the airport the route runs on once the map lines up: WithCorridors when corridors and places are on
+// and there is one, else WithPlaces when places is on and there is one, else Airport, which may be nil.
+func (m *Map) Route(places, corridors bool) *airports.Airport {
+	if places && corridors && m.WithCorridors != nil {
+		return m.WithCorridors
+	}
 	if places && m.WithPlaces != nil {
 		return m.WithPlaces
 	}
@@ -127,6 +137,10 @@ func (s *Source) Get(ctx context.Context, a *airports.Airport) (*Map, error) {
 			for _, u := range m.unplaced {
 				s.log.Warn("open map: keeping the schematic's spot", "airport", a.Code, "place", u.name, "why", u.why)
 			}
+			s.log.Info("open map: walking along the corridors", "airport", a.Code, "walkways", m.walkways, "edges", m.Corridors)
+			if len(m.straight) > 0 {
+				s.log.Warn("open map: walking straight where no corridor fits", "airport", a.Code, "edges", m.straight)
+			}
 		}
 	}
 	s.cache[a.Code] = entry{m, err, s.now()}
@@ -138,6 +152,7 @@ type element struct {
 	Lat      float64           `json:"lat"`
 	Lon      float64           `json:"lon"`
 	Tags     map[string]string `json:"tags"`
+	Nodes    []int64           `json:"nodes"` // a way's node ids, one per point of Geometry
 	Geometry []struct {
 		Lat float64 `json:"lat"`
 		Lon float64 `json:"lon"`
@@ -150,7 +165,7 @@ func (s *Source) fetch(ctx context.Context, a *airports.Airport) (*Map, error) {
 	}
 	b := a.OSMBounds
 	box := fmt.Sprintf("%g,%g,%g,%g", b[0], b[1], b[2], b[3])
-	q := fmt.Sprintf(`[out:json][timeout:10];(way["aeroway"="terminal"](%[1]s);way["building"="terminal"](%[1]s);node["aeroway"="gate"]["ref"](%[1]s);%[2]s);out geom;`, box, placesQuery(a, box))
+	q := fmt.Sprintf(`[out:json][timeout:10];(way["aeroway"="terminal"](%[1]s);way["building"="terminal"](%[1]s);node["aeroway"="gate"]["ref"](%[1]s);%[2]s%[3]s);out geom;`, box, placesQuery(a, box), walkwaysQuery(box))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, strings.NewReader(url.Values{"data": {q}}.Encode()))
 	if err != nil {
 		return nil, err
@@ -342,6 +357,8 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 		all := maps.Clone(m.Placed)
 		maps.Copy(all, m.Places)
 		m.WithPlaces = a.Placed(all, m.MetresPer)
+		// The walkways are lined up by the same fit, between the places where WithPlaces has them.
+		m.WithCorridors, m.Corridors, m.straight, m.walkways = corridors(m.WithPlaces, els, t, lat0, lon0, m.MetresPer)
 	}
 	return m, nil
 }

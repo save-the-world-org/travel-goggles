@@ -36,6 +36,14 @@ lacks is spaced between its row's placed neighbours by number, and one more than
 used. Behind `OPEN_MAP_PLACES` too, checkpoints and stations move to where OpenStreetMap puts them, picked by each
 node's estimated `osm` matcher and lined up by the same gate-only fit, so the outlines and gates do not shift; one
 OpenStreetMap lacks, or holds more than 150 m off, keeps its schematic spot. The hubs between them keep their
-schematic spots, and the legs are still straight lines between places, not OpenStreetMap's indoor corridors. An import
+schematic spots. Behind `OPEN_MAP_CORRIDORS` too, the same query asks for indoor walkways (`highway=corridor`,
+`indoor=corridor`, and `highway=footway` with `indoor=yes` or `location=indoor`; inferred, not yet checked against
+IAD's live answer), lines them up by the same fit and joins them only at shared OpenStreetMap nodes, so crossing
+levels never join. Each walking edge then follows the shortest walkway path between its ends' nearest walkway points
+(Dijkstra, simplified at 3 m), and the route's distance and turns are measured along it; an edge with an end more than
+30 m from a walkway, or whose walkway path is over 2.5 times its straight length, stays straight, named in one log line
+per fetch. The schematic's graph, its train legs and `via` names stay; we chose bending its edges over routing on
+OpenStreetMap's corridor graph alone, which loses them where the mapping is incomplete. Starting from where the
+traveler stands still snaps to the straight edges. An import
 subcommand that bakes a snapshot into the binary, as decision 1 planned, can replace the fetch once a build can reach
 OpenStreetMap.

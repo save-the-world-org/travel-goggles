@@ -460,7 +460,7 @@ func TestGetPlacesCheckpointsAndStations(t *testing.T) {
 	if !strings.Contains(l, "sits 200 m") {
 		t.Errorf("West security's warning does not say how far off it sits; logged %s", l)
 	}
-	if m.Route(false) != m.Airport || m.Route(true) != m.WithPlaces {
+	if m.Route(false, false) != m.Airport || m.Route(true, false) != m.WithPlaces || m.Route(true, true) != m.WithPlaces {
 		t.Errorf("Route(false) is not the gate-only airport, or Route(true) not the one with places")
 	}
 

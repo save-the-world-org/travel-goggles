@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -117,6 +118,8 @@ type fakeMap struct {
 	placed map[string]airports.Point
 	// places are checkpoints and stations placed too, in the map's WithPlaces.
 	places map[string]airports.Point
+	// corridors are walking edges' polylines, in the map's WithCorridors (with places).
+	corridors map[[2]string][]airports.Point
 }
 
 func (f fakeMap) Get(_ context.Context, a *airports.Airport) (*osmmap.Map, error) {
@@ -131,6 +134,9 @@ func (f fakeMap) Get(_ context.Context, a *airports.Airport) (*osmmap.Map, error
 			all := maps.Clone(f.placed)
 			maps.Copy(all, f.places)
 			m.Places, m.WithPlaces = f.places, a.Placed(all, 1.25)
+			if f.corridors != nil {
+				m.WithCorridors = m.WithPlaces.WithPaths(f.corridors)
+			}
 		}
 	}
 	// IAD has under 200 gates.
@@ -392,6 +398,85 @@ func TestRoutePlaces(t *testing.T) {
 			}
 		})
 	}
+}
+
+// With OPEN_MAP_CORRIDORS on too, the walks bend along the corridors and are measured along them; off, or with no
+// corridors, every answer is what it was with OPEN_MAP_PLACES alone, and the map still credits OpenStreetMap.
+func TestRouteCorridors(t *testing.T) {
+	east, mt, b := airports.Point{125, -12}, airports.Point{6, 84}, airports.Point{-309, 656}
+	gates := map[string]airports.Point{"gate-b30": {-230, 640}, "gate-b41": {-330, 650}, "gate-c5": {900, 1500}}
+	places := map[string]airports.Point{"sec-east": east, "st-mt": mt, "st-b": b}
+	plain := fakeMap{n: 100, placed: gates, places: places}
+	walked := fakeMap{n: 100, placed: gates, places: places, corridors: map[[2]string][]airports.Point{
+		{"sec-east", "mt-hub"}: {east, {125, 35}, {0, 35}},
+		{"b-mid", "st-b"}:      {{-300, 600}, {-300, 656}, b},
+	}}
+	placesOn := Features{OpenMap: true, OpenMapRoute: true, OpenMapPlaces: true}
+	on := placesOn
+	on.OpenMapCorridors = true
+	const q = "/v1/airports/IAD/route?from=sec-east&to=gate-b41"
+	routeOn := Features{OpenMap: true, OpenMapRoute: true}
+
+	for _, tt := range []struct {
+		name string
+		f    Features
+		maps OpenMap
+		same Features // the flags, on the map without corridors, whose answer this one is
+	}{
+		{"off", placesOn, walked, placesOn},
+		{"on, no corridors", on, plain, placesOn},
+		{"on without places", Features{OpenMap: true, OpenMapRoute: true, OpenMapCorridors: true}, walked, routeOn},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := handlerOpts(t, Options{Features: tt.f, OpenMap: tt.maps})
+			_, want := get(t, handlerOpts(t, Options{Features: tt.same, OpenMap: plain}), q)
+			if _, got := get(t, h, q); got != want {
+				t.Fatalf("route = %s\nwant %s", got, want)
+			}
+			if _, ab := get(t, h, "/v1/airports/IAD"); !strings.Contains(ab, `"mapCredit":"© OpenStreetMap contributors"`) {
+				t.Fatalf("the airport does not credit OpenStreetMap: %.300s", ab)
+			}
+		})
+	}
+
+	t.Run("on", func(t *testing.T) {
+		h := handlerOpts(t, Options{Features: on, OpenMap: walked})
+		status, body := get(t, h, q)
+		if status != http.StatusOK {
+			t.Fatalf("status %d: %s", status, body)
+		}
+		var r struct {
+			WalkMetres float64 `json:"walkMetres"`
+			Placement  string  `json:"placement"`
+			Legs       []struct {
+				Path []airports.Point `json:"path"`
+			} `json:"legs"`
+			Turns []struct {
+				Feet float64        `json:"feet"`
+				At   airports.Point `json:"at"`
+			} `json:"turns"`
+			WalkFeet float64 `json:"walkFeet"`
+		}
+		if err := json.Unmarshal([]byte(body), &r); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("GET route: %s", body)
+		// (172 along the Main Terminal's corridor + the hub to the station) + (65 along Concourse B's + B Mid to B41).
+		metres := (172 + math.Hypot(6, 49) + 65 + math.Hypot(30, 50)) * 1.25
+		if math.Abs(r.WalkMetres-metres) > 0.5 || r.Placement != "openstreetmap" {
+			t.Fatalf("walkMetres %.3f, placement %s; want %.3f along the corridors, openstreetmap", r.WalkMetres, r.Placement, metres)
+		}
+		if len(r.Legs) != 3 || fmt.Sprint(r.Legs[0].Path) != "[[125 -12] [125 35] [0 35] [6 84]]" || fmt.Sprint(r.Legs[2].Path) != "[[-309 656] [-300 656] [-300 600] [-330 650]]" {
+			t.Fatalf("legs %+v, want the walks bent along the corridors", r.Legs)
+		}
+		var feet float64
+		for _, tn := range r.Turns {
+			feet += tn.Feet
+		}
+		if r.Turns[0].At != (airports.Point{125, 35}) || math.Abs(feet-r.WalkFeet) > 1 {
+			t.Fatalf("turns %+v adding up to %.1f ft of %.1f; want the first at the corridor's corner", r.Turns, feet, r.WalkFeet)
+		}
+	})
 }
 
 // With OPEN_MAP on and Overpass failing, the airport falls back to the schematic and one warning says why.

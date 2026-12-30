@@ -67,10 +67,41 @@ type Edge struct {
 	RideMinutes int    `json:"rideMinutes,omitempty"`
 }
 
-// Length is the straight distance between the edge's ends, in real metres.
+// Length is the distance walked along the edge, its Path, in real metres.
 func (a *Airport) Length(e Edge) float64 {
-	p, q := a.byID[e.From].At, a.byID[e.To].At
-	return math.Hypot(q[0]-p[0], q[1]-p[1]) * a.MetresPer()
+	return PathLength(a.Path(e.From, e.To)) * a.MetresPer()
+}
+
+// Path answers the line walked from node from to node to along the edge joining them: the polyline WithPaths gave
+// it, reversed when walked from its To to its From, or else the straight line between them. A path's ends are the
+// nodes' points.
+func (a *Airport) Path(from, to string) []Point {
+	if l, ok := a.paths[[2]string{from, to}]; ok {
+		return l
+	}
+	if l, ok := a.paths[[2]string{to, from}]; ok {
+		r := slices.Clone(l)
+		slices.Reverse(r)
+		return r
+	}
+	return []Point{a.byID[from].At, a.byID[to].At}
+}
+
+// WithPaths answers a copy of the airport with each walking edge in paths, by its From and To ids, walked along that
+// polyline from its From node to its To node instead of the straight line. The airport itself is left as it is.
+func (a *Airport) WithPaths(paths map[[2]string][]Point) *Airport {
+	p := *a
+	p.paths = paths
+	return &p
+}
+
+// PathLength is the summed length of the polyline's segments.
+func PathLength(l []Point) float64 {
+	var d float64
+	for i := 1; i < len(l); i++ {
+		d += math.Hypot(l[i][0]-l[i-1][0], l[i][1]-l[i-1][1])
+	}
+	return d
 }
 
 // MetresPer answers how many real metres one metre of the map is: 1 for the schematic, the fit's scale for an
@@ -158,8 +189,9 @@ type Airport struct {
 	GateRows        []gateRow `json:"gateRows"`
 
 	byID      map[string]*Node
-	rows      []gateRow // the gate rows parse laid out, which Placed spaces again
-	metresPer float64   // real metres per map metre; 0 is 1
+	rows      []gateRow             // the gate rows parse laid out, which Placed spaces again
+	metresPer float64               // real metres per map metre; 0 is 1
+	paths     map[[2]string][]Point // walking edges' polylines by From and To, from WithPaths
 }
 
 // Placed answers a copy of the airport with each gate, checkpoint and station in pos (by node id) moved there, hubs

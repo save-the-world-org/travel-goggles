@@ -302,6 +302,90 @@ func TestSecEastPlaced(t *testing.T) {
 	}
 }
 
+// With corridor paths (OPEN_MAP_CORRIDORS), each walking edge is measured and drawn along its polyline, walked
+// backwards when the route takes the edge from its To end, and the turns sit on the polylines' corners.
+func TestCorridorPaths(t *testing.T) {
+	a := iad(t).Placed(nil, 1.25).WithPaths(map[[2]string][]airports.Point{
+		{"sec-east", "mt-hub"}: {{110, 0}, {110, 35}, {0, 35}},
+		{"sec-west", "mt-hub"}: {{-110, 0}, {-110, 35}, {0, 35}},
+		// Listed from b-mid to st-b; the routes below walk it from st-b.
+		{"b-mid", "st-b"}: {{-300, 600}, {-280, 600}, {-280, 640}, {-300, 640}},
+	})
+	b41 := airports.Point{-300 - 350.0/39, 600}
+	// B Mid sits 14 m off the corridor, reached by a spur from it: the walk to B41 goes on past it.
+	spur := iad(t).Placed(nil, 1.25).WithPaths(map[[2]string][]airports.Point{
+		{"b-mid", "st-b"}:     {{-300, 600}, {-290, 610}, {-290, 640}, {-300, 640}},
+		{"b-mid", "gate-b41"}: {{-300, 600}, {-290, 610}, {b41[0], 610}, b41},
+	})
+	tests := []struct {
+		name, from, to string
+		metres         float64 // (145 + 35) + (80 + 350/39) map metres, and so on, times 1.25
+		path           []airports.Point
+		turns          []string
+		at             []airports.Point
+		a              *airports.Airport // a when nil
+	}{
+		{"Concourse B station to B41 past a spur", "st-b", "gate-b41", 86.218,
+			[]airports.Point{{-300, 640}, {-290, 640}, {-290, 610}, {b41[0], 610}, b41},
+			[]string{"right", "right", "left", "arrive"},
+			[]airports.Point{{-290, 640}, {-290, 610}, {b41[0], 610}, b41}, spur},
+		{"East security to B41", "sec-east", "gate-b41", 336.218,
+			[]airports.Point{{110, 0}, {110, 35}, {0, 35}, {0, 70}, {-300, 640}, {-280, 640}, {-280, 600}, {-300, 600}, b41},
+			[]string{"left", "right", "train", "right", "right", "arrive"},
+			[]airports.Point{{110, 35}, {0, 35}, {0, 70}, {-280, 640}, {-280, 600}, b41}, nil},
+		{"West security to the Main Terminal station", "sec-west", "st-mt", 225,
+			[]airports.Point{{-110, 0}, {-110, 35}, {0, 35}, {0, 70}},
+			[]string{"right", "left", "arrive"},
+			[]airports.Point{{-110, 35}, {0, 35}, {0, 70}}, nil},
+		{"Concourse B station to B41", "st-b", "gate-b41", 111.218,
+			[]airports.Point{{-300, 640}, {-280, 640}, {-280, 600}, {-300, 600}, b41},
+			[]string{"right", "right", "arrive"},
+			[]airports.Point{{-280, 640}, {-280, 600}, b41}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			on := tt.a
+			if on == nil {
+				on = a
+			}
+			r, err := Find(on, tt.from, tt.to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if math.Abs(r.WalkMetres-tt.metres) > 0.5 {
+				t.Errorf("walkMetres = %.3f, want %.3f ± 0.5", r.WalkMetres, tt.metres)
+			}
+			var path []airports.Point
+			for _, l := range r.Legs {
+				if len(path) > 0 {
+					l.Path = l.Path[1:]
+				}
+				path = append(path, l.Path...)
+			}
+			if fmt.Sprint(path) != fmt.Sprint(tt.path) {
+				t.Errorf("path %v, want %v", path, tt.path)
+			}
+			var dirs []string
+			var at []airports.Point
+			var feet float64
+			for _, tn := range r.Turns {
+				dirs, at, feet = append(dirs, tn.Direction), append(at, tn.At), feet+tn.Feet
+			}
+			if fmt.Sprint(dirs) != fmt.Sprint(tt.turns) || fmt.Sprint(at) != fmt.Sprint(tt.at) {
+				t.Errorf("turns %v at %v, want %v at %v", dirs, at, tt.turns, tt.at)
+			}
+			if math.Abs(feet-r.WalkFeet) > 0.01 {
+				t.Errorf("turns add up to %.3f ft, route walks %.3f ft", feet, r.WalkFeet)
+			}
+		})
+	}
+	// Edge lengths are the polylines', and every route still adds up.
+	if got := a.Length(airports.Edge{From: "mt-hub", To: "sec-east"}); math.Abs(got-145*1.25) > 1e-9 {
+		t.Errorf("length mt-hub to sec-east = %v, want %v", got, 145*1.25)
+	}
+	everyRouteAddsUp(t, a)
+}
+
 func TestB41FromEastSecurity(t *testing.T) {
 	r, err := Find(iad(t), "sec-east", "gate-b41")
 	if err != nil {
