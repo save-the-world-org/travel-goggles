@@ -439,6 +439,32 @@ func TestFeaturesOpenMapPlaces(t *testing.T) {
 	}
 }
 
+func TestFeaturesOpenMapCorridors(t *testing.T) {
+	tests := []struct {
+		corridors, places, route, openMap string
+		want                              bool
+	}{
+		{"", "", "", "", false},
+		{"true", "", "", "", false},
+		{"true", "true", "true", "", false},
+		{"true", "true", "", "true", false},
+		{"true", "", "true", "true", false},
+		{"", "true", "true", "true", false},
+		{"nonsense", "true", "true", "true", false},
+		{"true", "true", "true", "true", true},
+		{"1", "1", "1", "1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.corridors+"/"+tt.places+"/"+tt.route+"/"+tt.openMap, func(t *testing.T) {
+			env := map[string]string{"OPEN_MAP_CORRIDORS": tt.corridors, "OPEN_MAP_PLACES": tt.places, "OPEN_MAP_ROUTE": tt.route, "OPEN_MAP": tt.openMap}
+			got := features(func(k string) string { return env[k] })
+			if got.OpenMapCorridors != tt.want || got.TurnByLocation || got.WalkingView {
+				t.Fatalf("env %v: features = %+v, want OpenMapCorridors %v", env, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

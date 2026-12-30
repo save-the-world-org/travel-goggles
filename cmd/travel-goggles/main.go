@@ -129,6 +129,9 @@ func run(args []string, log *slog.Logger) error {
 //	OPEN_MAP_PLACES the route starting, boarding and leaving the train at the checkpoints and stations where
 //	                OpenStreetMap puts them, which needs OPEN_MAP_ROUTE and OPEN_MAP too; retire by 2027-09-30, two
 //	                weeks after it is on in production
+//	OPEN_MAP_CORRIDORS  the route's walks along OpenStreetMap's indoor corridors where they fit, which needs
+//	                    OPEN_MAP_PLACES, OPEN_MAP_ROUTE and OPEN_MAP too; retire by 2027-09-30, two weeks after it is
+//	                    on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
@@ -148,6 +151,8 @@ func features(getenv func(string) string) server.Features {
 		BoardingView:   on("BOARDING_VIEW") && on("TRIP_CARD"),
 		CabinOverview:  on("CABIN_OVERVIEW") && on("BOARDING_VIEW") && on("TRIP_CARD"),
 		OpenMapPlaces:  on("OPEN_MAP_PLACES") && on("OPEN_MAP_ROUTE") && on("OPEN_MAP"),
+		OpenMapCorridors: on("OPEN_MAP_CORRIDORS") && on("OPEN_MAP_PLACES") && on("OPEN_MAP_ROUTE") &&
+			on("OPEN_MAP"),
 	}
 }
 

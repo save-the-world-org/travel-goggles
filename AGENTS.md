@@ -9,7 +9,8 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 - `internal/airports`: the airports' walking data (`data/*.json`, embedded), gate lookup and suggestions, and
   `ToMap`, which places a latitude and longitude on the schematic by the airport's estimated `anchor`.
 - `internal/osmmap`: the real outlines and gates from OpenStreetMap (Overpass), lined up with the schematic by
-  gate refs, simplified and cached in memory, with the airport placed on OpenStreetMap's gates for the route.
+  gate refs, simplified and cached in memory, with the airport placed on OpenStreetMap's gates for the route and its
+  walking edges bent along OpenStreetMap's indoor walkways.
 - `internal/pairing`: the in-memory relay of a phone's position to the glasses it is paired with.
 - `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps;
   `Snap` moves a point onto the nearest walking edge (never the train, at most 100 m) and `FindFrom` routes from it.
@@ -103,6 +104,14 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   nearest the schematic spot within 150 m. A place without one keeps its schematic spot, with a warning naming it.
   Hubs and row ends stay schematic; response shapes are unchanged and it is not in `GET /v1/features`. Retire by
   2027-09-30, with `OPEN_MAP_ROUTE`, two weeks after it is on in production.
+- `OPEN_MAP_CORRIDORS` (on only with `OPEN_MAP_PLACES`, `OPEN_MAP_ROUTE` and `OPEN_MAP`): the route runs on
+  `osmmap.Map.WithCorridors`, `WithPlaces` with each walking edge along OpenStreetMap's indoor walkways
+  (`internal/osmmap/corridors.go`, lined up by the gates' fit, joined at shared nodes): `Airport.Path` is the edge's
+  polyline, which `Length`, the search, the legs' `path` and the turns use. An edge with an end over 30 m from a
+  walkway, or a walkway path over 2.5 times its straight length, stays straight, named in one log line per fetch; with
+  no walkways at all the route is `WithPlaces`'s. `FindFrom`'s split edge walks straight. Response shapes are
+  unchanged and it is not in `GET /v1/features`. Retire by 2027-09-30, with `OPEN_MAP_ROUTE`, two weeks after it is on
+  in production.
 
 ## Likes and dislikes
 

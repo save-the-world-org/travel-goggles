@@ -127,11 +127,20 @@ type graph struct {
 	edges []airports.Edge
 	train string  // the airport's train name, for the steps
 	scale float64 // real metres per map metre, the airport's MetresPer
+	// path answers the line walked from one node to the other, the airport's Path; nil walks straight.
+	path func(from, to string) []airports.Point
+}
+
+// line answers the points walked along e from its From to its To.
+func (g graph) line(e airports.Edge) []airports.Point {
+	if g.path != nil && !e.Train {
+		return g.path(e.From, e.To)
+	}
+	return []airports.Point{g.node(e.From).At, g.node(e.To).At}
 }
 
 func (g graph) length(e airports.Edge) float64 {
-	p, q := g.node(e.From).At, g.node(e.To).At
-	return math.Hypot(q[0]-p[0], q[1]-p[1]) * g.scale
+	return airports.PathLength(g.line(e)) * g.scale
 }
 
 // Find answers the quickest route from node from to node to, by walking time plus train ride time.
@@ -140,7 +149,7 @@ func Find(a *airports.Airport, from, to string) (*Route, error) {
 	if src == nil || dst == nil {
 		return nil, fmt.Errorf("unknown place %q or %q", from, to)
 	}
-	return search(graph{a.Node, a.Edges, a.TrainName, a.MetresPer()}, src, dst)
+	return search(graph{a.Node, a.Edges, a.TrainName, a.MetresPer(), a.Path}, src, dst)
 }
 
 // FindFrom answers the quickest route from the snapped position s to node to. The start is a point named HereName
@@ -165,7 +174,14 @@ func FindFrom(a *airports.Airport, s Snapped, to string) (*Route, error) {
 		}
 		return a.Node(id)
 	}
-	return search(graph{node, edges, a.TrainName, a.MetresPer()}, here, dst)
+	// The split edge's halves walk straight; every other edge keeps its path.
+	path := func(from, to string) []airports.Point {
+		if from == HereID || to == HereID {
+			return []airports.Point{node(from).At, node(to).At}
+		}
+		return a.Path(from, to)
+	}
+	return search(graph{node, edges, a.TrainName, a.MetresPer(), path}, here, dst)
 }
 
 // search runs Dijkstra from src to dst over g and describes the route.
@@ -226,7 +242,14 @@ func describe(g graph, src, dst *airports.Node, edges []airports.Edge) *Route {
 		for _, e := range edges[i:j] {
 			leg.Metres += g.length(e)
 			leg.RideMinutes += e.RideMinutes
-			leg.Path = append(leg.Path, g.node(e.To).At)
+			line := g.line(e)
+			// A node off the corridors is reached and left by one spur: walk on past it instead.
+			if n := len(leg.Path); n > 1 && len(line) > 2 && leg.Path[n-2] == line[1] {
+				spur := leg.Path[n-1]
+				leg.Metres -= 2 * math.Hypot(spur[0]-line[1][0], spur[1]-line[1][1]) * g.scale
+				leg.Path, line = leg.Path[:n-1], line[1:]
+			}
+			leg.Path = append(leg.Path, line[1:]...)
 			if via == "" {
 				via = e.Via
 			}
