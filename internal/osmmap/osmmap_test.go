@@ -255,6 +255,45 @@ func TestGet(t *testing.T) {
 	}
 }
 
+// BNE's gates are plain numbers across two terminals 2 km apart: OpenStreetMap's refs match them, the box spans
+// both terminals, and the fit lines both terminals' outlines up with the schematic.
+func TestGetBNE(t *testing.T) {
+	all, err := airports.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := all["BNE"]
+	if a == nil || a.OSMBounds == nil {
+		t.Fatalf("BNE = %+v, want it loaded with OpenStreetMap bounds", a)
+	}
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.FormValue("data")
+		_, _ = w.Write(overpass(t, a, "5", "14", "40", "78", "85", "99"))
+	}))
+	defer srv.Close()
+	m, err := New(srv.URL, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))).Get(context.Background(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(query, `node["aeroway"="gate"]["ref"](-27.412,153.105,-27.377,153.133)`) {
+		t.Errorf("query = %s", query)
+	}
+	if len(m.Outlines) != len(a.Outlines) || len(m.Gates) != 5 {
+		t.Fatalf("map = %+v", m)
+	}
+	for i, o := range m.Outlines {
+		for j, p := range o.Points {
+			if !near(p, a.Outlines[i].Points[j], 1.5) {
+				t.Errorf("%s point %d = %v, want about %v", o.Name, j, p, a.Outlines[i].Points[j])
+			}
+		}
+	}
+	if !near(m.Gates[3], a.Node("gate-78").At, 1.5) {
+		t.Errorf("gate 78 at %v, want about %v", m.Gates[3], a.Node("gate-78").At)
+	}
+}
+
 func TestGetWithoutBounds(t *testing.T) {
 	var logs bytes.Buffer
 	s := New("http://127.0.0.1:0", slog.New(slog.NewJSONHandler(&logs, nil)))

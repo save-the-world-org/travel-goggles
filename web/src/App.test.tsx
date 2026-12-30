@@ -1062,3 +1062,136 @@ describe('DFW', () => {
     await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe('Train to Terminal D, about 6 min'))
   })
 })
+
+describe('BNE', () => {
+  // BNE as the Go service answers it with BNE_DIRECTIONS on: each terminal's checkpoint and Airtrain station, and the
+  // International security → Gate 78 and → Gate 5 routes.
+  const starts = [
+    { id: 'sec-dom', name: 'Domestic Terminal security', kind: 'checkpoint', area: 'Domestic Terminal', at: [60, 1100] },
+    { id: 'sec-intl', name: 'International Terminal security', kind: 'checkpoint', area: 'International Terminal', at: [130, -1100] },
+    { id: 'st-dom', name: 'Airtrain, Domestic Terminal', kind: 'station', area: 'Domestic Terminal', at: [260, 1100] },
+    { id: 'st-intl', name: 'Airtrain, International Terminal', kind: 'station', area: 'International Terminal', at: [330, -1100] },
+  ]
+  const g78 = { id: 'gate-78', name: 'Gate 78', kind: 'gate', area: 'International Terminal', at: [-133.3, -1011.1] }
+  const g5 = { id: 'gate-5', name: 'Gate 5', kind: 'gate', area: 'Domestic Terminal', at: [-200, 1216.7] }
+  const toG78 = {
+    from: 'International Terminal security', to: 'Gate 78', walkMetres: 284.8, walkFeet: 934.4, walkMinutes: 4, trainMinutes: 0, minutes: 4,
+    legs: [
+      { train: false, metres: 284.8, path: [[130, -1100], [40, -1100], [-133.3, -1011.1]], step: 'Walk 934 ft (285 m) through International Terminal security to Gate 78' },
+    ],
+    turns: [{ direction: 'arrive', metres: 284.8, feet: 934.4, step: 'Gate 78' }],
+  }
+  const toG5 = {
+    from: 'International Terminal security', to: 'Gate 5', walkMetres: 713.7, walkFeet: 2341.4, walkMinutes: 10, trainMinutes: 10, minutes: 20,
+    legs: [
+      { train: false, metres: 200, path: [[130, -1100], [330, -1100]], step: 'Walk 656 ft (200 m) to Airtrain, International Terminal' },
+      { train: true, metres: 2201.1, rideMinutes: 10, path: [[330, -1100], [260, 1100]], step: 'Take the Airtrain to Domestic Terminal (about 10 min)' },
+      { train: false, metres: 513.7, path: [[260, 1100], [60, 1100], [-100, 1100], [-200, 1216.7]], step: 'Walk 1,685 ft (514 m) through Domestic Terminal security to Gate 5' },
+    ],
+    turns: [
+      { direction: 'train', metres: 200, feet: 656.2, rideMinutes: 10, step: 'Train to Domestic Terminal, about 10 min' },
+      { direction: 'right', metres: 360, feet: 1181.1, step: 'Turn right' },
+      { direction: 'arrive', metres: 153.7, feet: 504.1, step: 'Gate 5' },
+    ],
+  }
+  function bne(req: Request): Response {
+    const url = new URL(req.url)
+    switch (url.pathname) {
+      case '/v1/airports':
+        return json(200, { items: [
+          { code: 'BNE', name: 'Brisbane', city: 'Brisbane, Queensland' },
+          { code: 'IAD', name: 'Washington Dulles International', city: 'Dulles, Virginia' },
+        ] })
+      case '/v1/airports/BNE':
+        return json(200, {
+          code: 'BNE', name: 'Brisbane', city: '', source: '', trainSource: '',
+          ...(fromOSM
+            ? { mapSource: 'openstreetmap', mapCredit: '© OpenStreetMap contributors', mapGates: [[-133, -1011]] }
+            : { mapSource: 'schematic' }),
+          outlines: [{ name: 'International Terminal', points: [[-380, -870], [180, -1040], [-380, -1330]] }], places: [...starts, g5, g78],
+        })
+      case '/v1/airports/BNE/gates/78':
+        return json(200, g78)
+      case '/v1/airports/BNE/gates/5':
+        return json(200, g5)
+      case '/v1/airports/BNE/gates/99':
+        return json(404, { status: 404, title: 'Not Found', detail: 'gate 99 is not known at BNE', suggestions: ['91', '90', '89'] })
+      case '/v1/airports/BNE/route':
+        return json(200, url.searchParams.get('to') === 'gate-5' ? toG5 : toG78)
+    }
+    return api(req)
+  }
+
+  beforeEach(() => {
+    history.replaceState(null, '')
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => bne(input)))
+  })
+  afterEach(() => {
+    cleanup()
+    openMap = false
+    fromOSM = false
+    vi.unstubAllGlobals()
+  })
+
+  async function toGate(user: ReturnType<typeof userEvent.setup>, name: string) {
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /BNE/ }))
+    expect(await screen.findByRole('heading', { name: 'BNE: your gate' })).toBeTruthy()
+    await user.type(await screen.findByLabelText('Your gate'), `${name}{Enter}`)
+    expect(await screen.findByRole('heading', { name: `Gate ${name}: from where?` })).toBeTruthy()
+  }
+
+  it('lists BNE, and offers each terminal\'s checkpoint and Airtrain station as a button, the first focused', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    expect(await screen.findByRole('button', { name: /Brisbane/ })).toBeTruthy()
+    cleanup()
+    await toGate(user, '78')
+    for (const s of starts) expect(screen.getByRole('button', { name: s.name })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Domestic Terminal security' })))
+  })
+
+  it('suggests BNE gates for one it does not have', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /BNE/ }))
+    await user.type(await screen.findByLabelText('Your gate'), '99{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toContain("Gate 99 isn't known at BNE")
+    for (const s of ['91', '90', '89']) expect(screen.getByRole('button', { name: s })).toBeTruthy()
+  })
+
+  it('from International Terminal security to Gate 78, shows the map, distance, time and the steps', async () => {
+    const user = userEvent.setup()
+    await toGate(user, '78')
+    await user.click(screen.getByRole('button', { name: 'International Terminal security' }))
+    expect(await screen.findByText('Walk 934 ft (285 m) through International Terminal security to Gate 78')).toBeTruthy()
+    expect(screen.getByText('On foot')).toBeTruthy()
+    expect(screen.getByText('934 ft (285 m)')).toBeTruthy()
+    expect(screen.getByText('Time')).toBeTruthy()
+    expect(screen.getByText('about 4 min')).toBeTruthy()
+    expect(screen.getAllByTestId('route-line')).toHaveLength(1)
+    expect(screen.queryByText(/Airtrain/)).toBeNull()
+    expect(screen.getByText(/Map is a schematic, not surveyed/)).toBeTruthy()
+    expect(screen.queryByText('© OpenStreetMap contributors')).toBeNull()
+  })
+
+  it('with OPEN_MAP on and BNE lined up with OpenStreetMap, credits it under the map', async () => {
+    openMap = true
+    fromOSM = true
+    const user = userEvent.setup()
+    await toGate(user, '78')
+    await user.click(screen.getByRole('button', { name: 'International Terminal security' }))
+    expect(await screen.findByText('© OpenStreetMap contributors')).toBeTruthy()
+    expect(screen.queryByText(/schematic/)).toBeNull()
+  })
+
+  it('from International Terminal security to Gate 5, shows the Airtrain step and security on arrival', async () => {
+    const user = userEvent.setup()
+    await toGate(user, '5')
+    await user.click(screen.getByRole('button', { name: 'International Terminal security' }))
+    expect(await screen.findByText('Take the Airtrain to Domestic Terminal (about 10 min)')).toBeTruthy()
+    expect(screen.getByText('Walk 1,685 ft (514 m) through Domestic Terminal security to Gate 5')).toBeTruthy()
+    expect(screen.getByText('about 20 min')).toBeTruthy()
+    expect(screen.getAllByTestId('route-line')).toHaveLength(3)
+  })
+})
