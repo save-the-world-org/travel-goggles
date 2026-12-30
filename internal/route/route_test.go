@@ -104,6 +104,98 @@ func TestEveryRouteAddsUp(t *testing.T) {
 	}
 }
 
+func TestSnap(t *testing.T) {
+	a := iad(t)
+	tests := []struct {
+		name   string
+		p      airports.Point
+		ok     bool
+		at     airports.Point
+		metres float64
+	}{
+		{"the middle of a walkway", airports.Point{55, 17.5}, true, airports.Point{55, 17.5}, 0},
+		{"50 m off Concourse B", airports.Point{-500, 650}, true, airports.Point{-500, 600}, 50},
+		// On the AeroTrain line to Concourse B, near the Main Terminal: the train is never a start.
+		{"on the AeroTrain line", airports.Point{-30, 127}, true, airports.Point{0, 127}, 30},
+		{"150 m off the end of Concourse D", airports.Point{650, 1150}, false, airports.Point{}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, ok := Snap(a, tt.p)
+			if ok != tt.ok {
+				t.Fatalf("Snap(%v) = %+v %v, want ok %v", tt.p, s, ok, tt.ok)
+			}
+			if !ok {
+				return
+			}
+			if s.Edge.Train {
+				t.Fatalf("snapped onto the train edge %+v", s.Edge)
+			}
+			if math.Hypot(s.At[0]-tt.at[0], s.At[1]-tt.at[1]) > 0.01 || math.Abs(s.Metres-tt.metres) > 0.01 {
+				t.Fatalf("Snap(%v) = %+v, want at %v, %.1f m off", tt.p, s, tt.at, tt.metres)
+			}
+		})
+	}
+}
+
+func TestFindFrom(t *testing.T) {
+	a := iad(t)
+	// Every walking edge, snapped at a third of the way along, routes to every gate and adds up as Find's do.
+	for _, e := range a.Edges {
+		if e.Train {
+			continue
+		}
+		u, v := a.Node(e.From).At, a.Node(e.To).At
+		p := airports.Point{u[0] + (v[0]-u[0])/3, u[1] + (v[1]-u[1])/3}
+		s, ok := Snap(a, p)
+		if !ok || s.Metres > 1e-9 {
+			t.Fatalf("%v on %s-%s did not snap onto it: %+v", p, e.From, e.To, s)
+		}
+		for _, to := range []string{"gate-b41", "gate-a1", "gate-d30"} {
+			r, err := FindFrom(a, s, to)
+			if err != nil {
+				t.Fatalf("from %v to %s: %v", p, to, err)
+			}
+			if r.From != HereName || r.Legs[0].Train || r.Legs[0].Path[0] != s.At {
+				t.Fatalf("from %v to %s: from %q, first leg %+v, want a walk from the snapped point", p, to, r.From, r.Legs[0])
+			}
+			if !strings.HasPrefix(r.Legs[0].Step, "Walk ") {
+				t.Fatalf("first step %q", r.Legs[0].Step)
+			}
+			var feet, walked float64
+			for _, tn := range r.Turns {
+				feet += tn.Feet
+			}
+			for _, l := range r.Legs {
+				if !l.Train {
+					walked += pathLength(l.Path)
+				}
+			}
+			if math.Abs(feet-r.WalkFeet) > 1 || math.Abs(walked-r.WalkMetres) > 0.01 {
+				t.Fatalf("from %v to %s: turns %.1f ft, path %.1f m, route %.1f ft / %.1f m", p, to, feet, walked, r.WalkFeet, r.WalkMetres)
+			}
+		}
+	}
+}
+
+func TestFindFromMeasuresFromTheSnappedPoint(t *testing.T) {
+	a := iad(t)
+	// 30 m short of the east checkpoint on its walkway to the Main Terminal hub.
+	u, v := a.Node("sec-east").At, a.Node("mt-hub").At
+	f := 30 / math.Hypot(v[0]-u[0], v[1]-u[1])
+	s, ok := Snap(a, airports.Point{u[0] + f*(v[0]-u[0]), u[1] + f*(v[1]-u[1])})
+	if !ok {
+		t.Fatal("no snap")
+	}
+	r, err := FindFrom(a, s, "sec-east")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Walk 98 ft (30 m) to Main Terminal security (East)"; len(r.Legs) != 1 || r.Legs[0].Step != want {
+		t.Fatalf("legs %+v, want one step %q", r.Legs, want)
+	}
+}
+
 func TestB41FromEastSecurity(t *testing.T) {
 	r, err := Find(iad(t), "sec-east", "gate-b41")
 	if err != nil {

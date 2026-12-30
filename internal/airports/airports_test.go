@@ -1,6 +1,7 @@
 package airports
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,44 @@ func TestDistanceKm(t *testing.T) {
 	}
 }
 
+func TestToMap(t *testing.T) {
+	origin := LatLon{Lat: 38.95, Lon: -77.45}
+	// metres moves a point d metres along a compass bearing from origin.
+	metres := func(bearing, d float64) LatLon {
+		r := bearing * math.Pi / 180
+		k := math.Pi / 180 * earthMetres
+		return LatLon{Lat: origin.Lat + d*math.Cos(r)/k, Lon: origin.Lon + d*math.Sin(r)/(k*math.Cos(origin.Lat*math.Pi/180))}
+	}
+	tests := []struct {
+		name     string
+		rotation float64
+		at       LatLon
+		want     Point
+	}{
+		{"the anchor is the centre", 0, origin, Point{0, 0}},
+		{"unturned: north is +y", 0, metres(0, 100), Point{0, 100}},
+		{"unturned: east is +x", 0, metres(90, 100), Point{100, 0}},
+		{"100 m along the rotation is +y", 30, metres(30, 100), Point{0, 100}},
+		{"turned west: west is +y", 270, metres(270, 100), Point{0, 100}},
+		{"turned west: north is +x", 270, metres(0, 100), Point{100, 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &Airport{Anchor: &Anchor{LatLon: origin, RotationDeg: tt.rotation}}
+			got, ok := a.ToMap(tt.at)
+			if !ok || math.Hypot(got[0]-tt.want[0], got[1]-tt.want[1]) > 0.01 {
+				t.Fatalf("ToMap(%v) = %v %v, want %v", tt.at, got, ok, tt.want)
+			}
+		})
+	}
+	if _, ok := (&Airport{}).ToMap(origin); ok {
+		t.Fatal("an airport with no anchor placed a point")
+	}
+	if a := iad(t); a.Anchor == nil || !strings.Contains(a.AnchorSource, "Estimated") {
+		t.Fatalf("IAD anchor %+v, source %q: want one marked estimated", a.Anchor, a.AnchorSource)
+	}
+}
+
 func TestParseRejectsBadData(t *testing.T) {
 	// at is a valid location, so each case fails for its own reason.
 	const at = `"location":{"lat":1,"lon":2},"locationSource":"s",`
@@ -112,6 +151,9 @@ func TestParseRejectsBadData(t *testing.T) {
 		"no location":        `{"code":"X","nodes":[{"id":"a"}]}`,
 		"location no source": `{"code":"X","location":{"lat":1,"lon":2},"nodes":[{"id":"a"}]}`,
 		"latitude past 90":   `{"code":"X","location":{"lat":91,"lon":2},"locationSource":"s","nodes":[{"id":"a"}]}`,
+		"anchor past 90":     `{"code":"X",` + at + `"anchor":{"lat":95,"lon":2},"anchorSource":"s","nodes":[{"id":"a"}]}`,
+		"anchor past 360°":   `{"code":"X",` + at + `"anchor":{"lat":1,"lon":2,"rotationDeg":400},"anchorSource":"s","nodes":[{"id":"a"}]}`,
+		"anchor no source":   `{"code":"X",` + at + `"anchor":{"lat":1,"lon":2},"nodes":[{"id":"a"}]}`,
 	}
 	for name, in := range tests {
 		t.Run(name, func(t *testing.T) {

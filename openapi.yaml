@@ -151,6 +151,9 @@ components:
         phoneLocation:
           description: Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION).
           type: boolean
+        startFromHere:
+          description: Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION).
+          type: boolean
         tripCard:
           description: "The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."
           type: boolean
@@ -165,6 +168,7 @@ components:
         - openMap
         - walkingView
         - phoneLocation
+        - startFromHere
         - turnByLocation
       type: object
     GateNotFound:
@@ -222,6 +226,42 @@ components:
           type: string
       required:
         - suggestions
+      type: object
+    Here:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Here.json
+          format: uri
+          readOnly: true
+          type: string
+        area:
+          description: The area the walkway is in.
+          examples:
+            - Main Terminal
+          type: string
+        at:
+          description: The point on the nearest walkway, in metres from the airport's centre point.
+          items:
+            format: double
+            type: number
+          maxItems: 2
+          minItems: 2
+          type:
+            - array
+            - "null"
+        walkwayMetres:
+          description: How far the phone is from that walkway, to the metre.
+          examples:
+            - 12
+          format: double
+          type: number
+      required:
+        - at
+        - area
+        - walkwayMetres
       type: object
     Leg:
       additionalProperties: false
@@ -697,6 +737,38 @@ paths:
                 $ref: "#/components/schemas/GateNotFound"
           description: The airport has no such gate.
       summary: Look up a gate by the name the traveler typed
+  /v1/airports/{code}/here:
+    get:
+      description: Needs the pairing's token in X-Pairing-Token, never in the address. Answers 401 for a missing or unknown token, and 404 while the phone is not sharing, when the airport's map is not tied to the Earth, or when the phone is more than 100 m from every walkway. The position is used for this request only and never answered.
+      operationId: get-here
+      parameters:
+        - in: path
+          name: code
+          required: true
+          schema:
+            examples:
+              - IAD
+            type: string
+        - description: The token the glasses got when they made the pairing.
+          in: header
+          name: X-Pairing-Token
+          schema:
+            description: The token the glasses got when they made the pairing.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Here"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get where the paired phone is, snapped to the nearest walkway
   /v1/airports/{code}/route:
     get:
       description: The quickest route by walking time (1.3 m/s) plus AeroTrain ride time.
@@ -709,13 +781,13 @@ paths:
             examples:
               - IAD
             type: string
-        - description: Id of the starting place.
+        - description: Id of the starting place, or here for where the paired phone is (START_FROM_HERE).
           explode: false
           in: query
           name: from
           required: true
           schema:
-            description: Id of the starting place.
+            description: Id of the starting place, or here for where the paired phone is (START_FROM_HERE).
             examples:
               - sec-east
             type: string
@@ -728,6 +800,12 @@ paths:
             description: Id of the destination place.
             examples:
               - gate-b41
+            type: string
+        - description: With from=here, the token the glasses got when they made the pairing.
+          in: header
+          name: X-Pairing-Token
+          schema:
+            description: With from=here, the token the glasses got when they made the pairing.
             type: string
       responses:
         "200":

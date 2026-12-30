@@ -19,8 +19,13 @@ let openMap = false
 let fromOSM = false
 // The WALKING_VIEW flag.
 let walkingView = false
-// The PHONE_LOCATION and TURN_BY_LOCATION flags, and the position the phone shares, if any.
+// The PHONE_LOCATION and START_FROM_HERE flags, and whether the paired phone is sharing a spot near a walkway.
 let phoneLocation = false
+let startFromHere = false
+let sharing = false
+let far = false
+const token = 'glasses-token-1'
+// The TURN_BY_LOCATION flag, and the position the phone shares as the traveler walks, if any.
 let turnByLocation = false
 let shared: { lat: number; lon: number; accuracy: number } | null = null
 
@@ -33,13 +38,24 @@ const north = (m: number, accuracy = 10) => ({ lat: 38.95 + m / 111195, lon: -77
 // A stand-in for the API, answering as the Go service does.
 function api(req: Request): Response {
   const url = new URL(req.url)
+  const paired = req.headers.get('X-Pairing-Token') === token
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard, openMap, walkingView, phoneLocation, turnByLocation })
+      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation })
     case '/v1/pairings':
-      return json(201, { code: 'K7M3QX', token: 'glasses-only', expiresAt: '2026-12-30T09:15:00Z' })
+      return json(201, { code: 'K7M3QX', token, expiresAt: '2026-12-30T12:15:00Z' })
     case '/v1/pairing/position':
-      return shared ? json(200, { ...shared, at: '2026-12-30T09:00:00Z' }) : json(404, { status: 404, detail: 'not sharing' })
+      if (!paired) return json(401, { status: 401, detail: 'send the token' })
+      if (shared) return json(200, { ...shared, at: '2026-12-30T12:00:00Z' })
+      return sharing
+        ? json(200, { lat: 38.954, lon: -77.448, accuracy: 10, at: '2026-12-30T12:00:00Z' })
+        : json(404, { status: 404, detail: 'the phone is not sharing its location' })
+    case '/v1/airports/IAD/here':
+      if (!paired) return json(401, { status: 401, detail: 'send the token' })
+      if (far) return json(404, { status: 404, detail: 'the phone is more than 100 m from every walkway at IAD' })
+      return sharing
+        ? json(200, { at: [100, 8], area: 'Main Terminal', walkwayMetres: 4 })
+        : json(404, { status: 404, detail: 'the phone is not sharing its location' })
     case '/v1/airports':
       return json(200, { items: [{ code: 'IAD', name: 'Washington Dulles International', city: 'Dulles, Virginia' }] })
     case '/v1/airports/IAD':
@@ -61,6 +77,23 @@ function api(req: Request): Response {
     case '/v1/airports/IAD/gates/Z99':
       return json(404, { status: 404, title: 'Not Found', detail: 'gate Z99 is not known at IAD', suggestions: ['B69', 'B59', 'B49'] })
     case '/v1/airports/IAD/route':
+      if (url.searchParams.get('from') === 'here') {
+        if (!paired) return json(401, { status: 401, detail: 'send the token' })
+        return json(200, {
+          from: 'Where you are', to: b41.name, walkMetres: 104.8, walkFeet: 343.8, walkMinutes: 2, trainMinutes: 3, minutes: 5,
+          legs: [
+            { train: false, metres: 55.8, path: [[100, 8], [0, 35], [0, 70]], step: 'Walk 183 ft (56 m) to AeroTrain, Main Terminal station' },
+            { train: true, metres: 573, rideMinutes: 3, path: [[0, 70], [-300, 640]], step: 'Take the AeroTrain to Concourse B (about 3 min)' },
+            { train: false, metres: 49, path: [[-300, 640], [-309, 600]], step: 'Walk 161 ft (49 m) to Gate B41' },
+          ],
+          turns: [
+            { direction: 'right', metres: 20.8, feet: 68.2, step: 'Turn right' },
+            { direction: 'train', metres: 35, feet: 114.8, rideMinutes: 3, step: 'Train to Concourse B, about 3 min' },
+            { direction: 'left', metres: 40, feet: 131.2, step: 'Turn left' },
+            { direction: 'arrive', metres: 9, feet: 29.5, step: 'Gate B41' },
+          ],
+        })
+      }
       return json(200, {
         from: east.name, to: b41.name, walkMetres: 199.4, walkFeet: 654.2, walkMinutes: 3, trainMinutes: 3, minutes: 6,
         legs: [
@@ -388,7 +421,7 @@ describe('Walking by location', () => {
 
     // The position is never in an address; the token only in its header.
     const urls = vi.mocked(fetch).mock.calls.map(([req]) => (req as Request).url)
-    expect(urls.some((u) => u.includes('38.9') || u.includes('77.4') || u.includes('glasses-only'))).toBe(false)
+    expect(urls.some((u) => u.includes('38.9') || u.includes('77.4') || u.includes(token))).toBe(false)
   })
 
   it('Map and Walk return at the turn reached by location', async () => {
@@ -439,6 +472,104 @@ describe('Walking by location', () => {
     await turnShown('Right', '379 ft')
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await turnShown('Train to Concourse B, about 3 min', '115 ft')
+  })
+})
+
+describe('From where I am', () => {
+  // Every request the app makes: its address and headers.
+  let sent: string[]
+
+  beforeEach(() => {
+    history.replaceState(null, '')
+    phoneLocation = true
+    startFromHere = true
+    sharing = true
+    sent = []
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
+      sent.push([input.method, input.url, JSON.stringify([...input.headers])].join(' '))
+      return api(input)
+    }))
+  })
+  afterEach(() => {
+    cleanup()
+    phoneLocation = false
+    startFromHere = false
+    sharing = false
+    far = false
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  // toGate pairs with the phone on the airport screen, then picks IAD and B41.
+  async function toGate() {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: "Use my phone's location" }))
+    expect(await screen.findByText('Location from your phone')).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await screen.findByRole('heading', { name: 'Gate B41: from where?' })
+    return user
+  }
+
+  it('with START_FROM_HERE off, shows only the starting points and never asks where the phone is', async () => {
+    startFromHere = false
+    await toGate()
+    const first = await screen.findByRole('button', { name: east.name })
+    await waitFor(() => expect(document.activeElement).toBe(first))
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(screen.queryByRole('button', { name: /From where I am/ })).toBeNull()
+    expect(sent.some((s) => s.includes('/here'))).toBe(false)
+  })
+
+  it('keeps the pairing past the airport screen, and shows From where I am first and focused', async () => {
+    await toGate()
+    const here = await screen.findByRole('button', { name: /From where I am/ })
+    await waitFor(() => expect(document.activeElement).toBe(here))
+    expect(here.textContent).toContain('Main Terminal')
+    const choices = screen.getAllByRole('listitem').map((li) => li.textContent)
+    expect(choices[0]).toContain('From where I am')
+    expect(choices[1]).toBe(east.name)
+    // One pairing, made on the airport screen and still used on the gate step.
+    expect(sent.filter((s) => s.startsWith('POST') && s.includes('/v1/pairings'))).toHaveLength(1)
+  })
+
+  it('when the phone stops sharing, shows only the starting points within one poll, the first focused', async () => {
+    await toGate()
+    await screen.findByRole('button', { name: /From where I am/ })
+    sharing = false
+    await vi.advanceTimersByTimeAsync(5_000)
+    await waitFor(() => expect(screen.queryByRole('button', { name: /From where I am/ })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: east.name })))
+  })
+
+  it('shows nothing new when the phone is far from every walkway', async () => {
+    far = true
+    await toGate()
+    await screen.findByRole('button', { name: east.name })
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(sent.some((s) => s.includes('/v1/airports/IAD/here'))).toBe(true)
+    expect(screen.queryByRole('button', { name: /From where I am/ })).toBeNull()
+  })
+
+  it('Enter starts directions from where you are, sending the token in a header and no position', async () => {
+    const user = await toGate()
+    const here = await screen.findByRole('button', { name: /From where I am/ })
+    await waitFor(() => expect(document.activeElement).toBe(here))
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('heading', { name: 'From where you are to Gate B41' })).toBeTruthy()
+    expect(await screen.findByText('Walk 183 ft (56 m) to AeroTrain, Main Terminal station')).toBeTruthy()
+    expect(screen.getByText(/From where you are, on an estimated map\./)).toBeTruthy()
+    const routes = sent.filter((s) => s.includes('/route'))
+    expect(routes).toHaveLength(1)
+    expect(routes[0]).toContain('from=here')
+    expect(routes[0]).toContain(`"x-pairing-token","${token}"`)
+    for (const s of sent) {
+      const address = s.split(' ')[1]
+      expect(address).not.toContain('lat')
+      expect(address).not.toContain(token)
+    }
   })
 })
 

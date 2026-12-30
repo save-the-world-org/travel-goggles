@@ -70,6 +70,7 @@ type Features struct {
 	OpenMap        bool `json:"openMap" doc:"The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP)."`
 	WalkingView    bool `json:"walkingView" doc:"The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW)."`
 	PhoneLocation  bool `json:"phoneLocation" doc:"Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION)."`
+	StartFromHere  bool `json:"startFromHere" doc:"Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION)."`
 	TurnByLocation bool `json:"turnByLocation" doc:"The walking view counts down to and moves on at each turn by the shared location; the route's turns carry lat and lon (TURN_BY_LOCATION)."`
 }
 
@@ -115,9 +116,10 @@ type gateInput struct {
 type gateOutput struct{ Body Place }
 
 type routeInput struct {
-	Code string `path:"code" example:"IAD"`
-	From string `query:"from" required:"true" doc:"Id of the starting place." example:"sec-east"`
-	To   string `query:"to" required:"true" doc:"Id of the destination place." example:"gate-b41"`
+	Code  string `path:"code" example:"IAD"`
+	From  string `query:"from" required:"true" doc:"Id of the starting place, or here for where the paired phone is (START_FROM_HERE)." example:"sec-east"`
+	To    string `query:"to" required:"true" doc:"Id of the destination place." example:"gate-b41"`
+	Token string `header:"X-Pairing-Token" doc:"With from=here, the token the glasses got when they made the pairing."`
 }
 
 type routeOutput struct{ Body route.Route }
@@ -232,12 +234,25 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 		if err != nil {
 			return nil, err
 		}
+		fromHere := f.StartFromHere && in.From == route.HereID
 		for _, id := range []string{in.From, in.To} {
+			if fromHere && id == in.From {
+				continue
+			}
 			if n := a.Node(id); n == nil || n.Kind == "" {
 				return nil, huma.Error404NotFound(fmt.Sprintf("place %s is not known at %s; GET /v1/airports/%s lists the places", id, a.Code, a.Code))
 			}
 		}
-		r, err := route.Find(a, in.From, in.To)
+		var r *route.Route
+		if fromHere {
+			s, herr := snapHere(store, a, in.Token)
+			if herr != nil {
+				return nil, herr
+			}
+			r, err = route.FindFrom(a, s, in.To)
+		} else {
+			r, err = route.Find(a, in.From, in.To)
+		}
 		if errors.Is(err, route.ErrNoRoute) {
 			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("no walking route from %s to %s at %s", in.From, in.To, a.Code))
 		}
@@ -253,5 +268,24 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 			}
 		}
 		return &routeOutput{Body: *r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-here", Method: http.MethodGet, Path: "/v1/airports/{code}/here",
+		Summary:     "Get where the paired phone is, snapped to the nearest walkway",
+		Description: "Needs the pairing's token in X-Pairing-Token, never in the address. Answers 401 for a missing or unknown token, and 404 while the phone is not sharing, when the airport's map is not tied to the Earth, or when the phone is more than 100 m from every walkway. The position is used for this request only and never answered.",
+	}, func(ctx context.Context, in *hereInput) (*hereOutput, error) {
+		if !f.StartFromHere {
+			return nil, huma.Error404NotFound("directions from where you are are not on here (START_FROM_HERE)")
+		}
+		a, err := lookup(in.Code)
+		if err != nil {
+			return nil, err
+		}
+		s, err := snapHere(store, a, in.Token)
+		if err != nil {
+			return nil, err
+		}
+		return &hereOutput{Body: Here{At: s.At, Area: s.Area, WalkwayMetres: math.Round(s.Metres)}}, nil
 	})
 }

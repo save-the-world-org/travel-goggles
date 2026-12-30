@@ -3,8 +3,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/preac
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AirportStep } from './AirportStep'
-import { usePhoneLocation } from './PhoneLocation'
 import { ClientContext, newClient } from './api/client'
+import { usePhoneLocation } from './PhoneLocation'
+
+// WithPhone holds the pairing, as App does.
+function WithPhone() {
+  return <AirportStep onChoose={() => {}} phone={usePhoneLocation()} />
+}
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -39,17 +44,12 @@ function api(req: Request): Response {
   return json(404, { status: 404, detail: 'not found' })
 }
 
-// Step holds the pairing as App does.
-function Step() {
-  return <AirportStep onChoose={() => {}} phone={usePhoneLocation()} />
-}
-
 function renderStep() {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queries}>
       <ClientContext.Provider value={newClient()}>
-        <Step />
+        <WithPhone />
       </ClientContext.Provider>
     </QueryClientProvider>,
   )

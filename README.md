@@ -50,6 +50,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
 | `TURN_BY_LOCATION` | `false` | Release flag: with a position shared (`PHONE_LOCATION`) accurate to 50 m, the walking view counts the feet down to the next turn and moves on by itself within 15 m of it or once past it; Next still works. Each route turn gets its real-world latitude and longitude for this, only when `OPEN_MAP` is on and the map lines up; otherwise the view stays on taps. The position is compared on the glasses only. Retire by 2027-06-30. |
 | `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API the real map is fetched from, while `OPEN_MAP` is on. |
+| `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
 
 ## How it ships
 

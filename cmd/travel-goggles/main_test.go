@@ -52,6 +52,23 @@ func TestFeaturesPhoneLocation(t *testing.T) {
 	}
 }
 
+func TestFeaturesStartFromHere(t *testing.T) {
+	tests := []struct {
+		env  map[string]string
+		want server.Features
+	}{
+		{map[string]string{}, server.Features{}},
+		{map[string]string{"START_FROM_HERE": "true"}, server.Features{}},
+		{map[string]string{"START_FROM_HERE": "false", "PHONE_LOCATION": "true"}, server.Features{PhoneLocation: true}},
+		{map[string]string{"START_FROM_HERE": "1", "PHONE_LOCATION": "true"}, server.Features{PhoneLocation: true, StartFromHere: true}},
+	}
+	for _, tt := range tests {
+		if got := features(func(k string) string { return tt.env[k] }); got != tt.want {
+			t.Errorf("features(%v) = %+v, want %+v", tt.env, got, tt.want)
+		}
+	}
+}
+
 func TestFeaturesOpenMap(t *testing.T) {
 	tests := []struct {
 		openMap string
@@ -123,7 +140,7 @@ func TestFeaturesTurnByLocation(t *testing.T) {
 				}
 				return ""
 			})
-			if got.TurnByLocation != tt.want || got.TripCard || got.OpenMap || got.WalkingView || got.PhoneLocation {
+			if got.TurnByLocation != tt.want || got.TripCard || got.OpenMap || got.WalkingView || got.PhoneLocation || got.StartFromHere {
 				t.Fatalf("TURN_BY_LOCATION=%q: features = %+v, want TurnByLocation %v and nothing else", tt.turnByLocation, got, tt.want)
 			}
 		})

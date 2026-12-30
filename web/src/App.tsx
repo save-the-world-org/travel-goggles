@@ -17,9 +17,10 @@ function screenOf(state: unknown): Screen {
 }
 
 export function App() {
-  const { tripCard, walkingView, turnByLocation } = useFeatures()
-  // The pairing lives here, so the position the phone shares on the airport step reaches the walking view.
+  const { tripCard, walkingView, startFromHere, turnByLocation } = useFeatures()
+  // The pairing lives here, so it survives leaving the airport screen and its position reaches the walking view.
   const phone = usePhoneLocation()
+  const token = startFromHere && phone.pairing && !phone.expired ? phone.pairing.token : null
   const fix = turnByLocation && !phone.expired ? phone.position : null
   const [screen, setScreen] = useState<Screen>(() => screenOf(history.state))
   const [airport, setAirport] = useState<string | null>(null)
@@ -54,6 +55,7 @@ export function App() {
         airport={airport}
         from={start}
         to={gate}
+        token={token}
         turn={turn}
         flight={flight}
         fix={fix}
@@ -69,6 +71,7 @@ export function App() {
         airport={airport}
         from={start}
         to={gate}
+        token={token}
         departure={departure}
         onWalk={walkingView ? () => go('walking') : undefined}
       />
@@ -79,6 +82,7 @@ export function App() {
       <GateStep
         airport={airport}
         gate={gate}
+        token={token}
         onGate={setGate}
         onTrip={tripCard ? () => go('trip') : undefined}
         onStart={(p) => {

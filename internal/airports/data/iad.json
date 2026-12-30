@@ -8,6 +8,8 @@
   "trainSource": "AeroTrain ride times are estimates: about 2 minutes on the train plus an average wait, rounded up to whole minutes. Not measured.",
   "osmBounds": [38.935, -77.48, 38.97, -77.43],
   "osmBoundsSource": "Estimated box around the Main Terminal and midfield concourses, for the OpenStreetMap fetch behind OPEN_MAP.",
+  "anchor": { "lat": 38.9531, "lon": -77.4479, "rotationDeg": 270 },
+  "anchorSource": "Estimated, not surveyed: the Main Terminal's centre read off the airport's published terminal diagram, and the schematic's y axis (toward the midfield concourses) taken as due west, since the terminal faces the access road to the east and the concourses lie west of it. May be tens of metres off; used only to snap a shared phone position to the nearest walkway (START_FROM_HERE).",
   "outlines": [
     { "name": "Main Terminal", "points": [[-190, -45], [190, -45], [190, 45], [-190, 45]] },
     { "name": "Concourses A and B", "points": [[-670, 580], [670, 580], [670, 625], [-670, 625]] },
