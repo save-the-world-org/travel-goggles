@@ -42,6 +42,22 @@ export function useFeatures(): Features {
   return {
     tripCard: q.data?.tripCard === true,
     openMap: q.data?.openMap === true,
+    walkingView: q.data?.walkingView === true,
     phoneLocation: q.data?.phoneLocation === true,
   }
+}
+
+// useRoute answers the route between two places; the directions and walking views share it, so it is asked once.
+export function useRoute(airport: string, from: string, to: string) {
+  const client = useClient()
+  return useQuery({
+    queryKey: ['route', airport, from, to],
+    queryFn: async () => {
+      const { data, error } = await client.GET('/v1/airports/{code}/route', {
+        params: { path: { code: airport }, query: { from, to } },
+      })
+      if (error) throw new Error(error.detail ?? 'Could not find a route')
+      return data
+    },
+  })
 }

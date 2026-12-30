@@ -90,6 +90,16 @@ func TestEveryRouteAddsUp(t *testing.T) {
 			if math.Abs(r.WalkFeet-r.WalkMetres*3.28084) > 0.01 {
 				t.Fatalf("%s → %s: %.1f ft for %.1f m", from.Name, to.Name, r.WalkFeet, r.WalkMetres)
 			}
+			var feet float64
+			for _, tn := range r.Turns {
+				feet += tn.Feet
+			}
+			if math.Abs(feet-r.WalkFeet) > 1 {
+				t.Fatalf("%s → %s: turns add up to %.1f ft, route walks %.1f ft", from.Name, to.Name, feet, r.WalkFeet)
+			}
+			if n := len(r.Turns); n == 0 || r.Turns[n-1].Direction != "arrive" || r.Turns[n-1].Step != to.Name {
+				t.Fatalf("%s → %s: turns %+v do not end arriving at the gate", from.Name, to.Name, r.Turns)
+			}
 		}
 	}
 }
@@ -104,6 +114,56 @@ func TestB41FromEastSecurity(t *testing.T) {
 	}
 	if r.TrainMinutes != 3 || r.Minutes != r.WalkMinutes+3 {
 		t.Fatalf("minutes = %d walk + %d train = %d", r.WalkMinutes, r.TrainMinutes, r.Minutes)
+	}
+}
+
+func TestTurns(t *testing.T) {
+	walk := func(p ...airports.Point) Leg { return Leg{Path: p, Metres: pathLength(p)} }
+	train := Leg{Train: true, RideMinutes: 3, area: "Concourse B", Step: "Take the AeroTrain to Concourse B (about 3 min)", Path: []airports.Point{{0, 70}, {-300, 640}}}
+	type want struct {
+		dir  string
+		feet float64
+	}
+	ft := func(m float64) float64 { return m * FeetPerMetre }
+	tests := []struct {
+		name string
+		legs []Leg
+		want []want
+	}{
+		{"straight run", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 50}, airports.Point{0, 100})}, []want{{"arrive", ft(100)}}},
+		{"left", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 40}, airports.Point{-30, 40})}, []want{{"left", ft(40)}, {"arrive", ft(30)}}},
+		{"right", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 40}, airports.Point{30, 40})}, []want{{"right", ft(40)}, {"arrive", ft(30)}}},
+		{"west then north is right", []Leg{walk(airports.Point{110, 0}, airports.Point{0, 35}, airports.Point{0, 70})}, []want{{"right", ft(math.Hypot(110, 35))}, {"arrive", ft(35)}}},
+		{"kink under the threshold", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 50}, airports.Point{10, 100})}, []want{{"arrive", ft(50 + math.Hypot(10, 50))}}},
+		{"jog is straight on", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 40}, airports.Point{5, 40}, airports.Point{5, 80})}, []want{{"straight", ft(40)}, {"arrive", ft(45)}}},
+		{"train then walk", []Leg{walk(airports.Point{0, 35}, airports.Point{0, 70}), train, walk(airports.Point{-300, 640}, airports.Point{-300, 600}, airports.Point{-400, 600})},
+			[]want{{"train", ft(35)}, {"right", ft(40)}, {"arrive", ft(100)}}},
+		{"no legs", []Leg{}, []want{{"arrive", 0}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := turns(tt.legs, "Gate B41")
+			if len(got) != len(tt.want) {
+				t.Fatalf("turns = %+v, want %+v", got, tt.want)
+			}
+			for i, w := range tt.want {
+				if got[i].Direction != w.dir || math.Abs(got[i].Feet-w.feet) > 0.01 {
+					t.Errorf("turn %d = %s %.1f ft, want %s %.1f ft", i, got[i].Direction, got[i].Feet, w.dir, w.feet)
+				}
+				if math.Abs(got[i].Feet-got[i].Metres*FeetPerMetre) > 0.01 {
+					t.Errorf("turn %d: %.1f ft for %.1f m", i, got[i].Feet, got[i].Metres)
+				}
+			}
+			last := got[len(got)-1]
+			if last.Step != "Gate B41" {
+				t.Errorf("arrival step = %q, want Gate B41", last.Step)
+			}
+			for _, tn := range got {
+				if tn.Direction == "train" && (tn.RideMinutes != 3 || tn.Step != "Train to Concourse B, about 3 min") {
+					t.Errorf("train turn = %+v", tn)
+				}
+			}
+		})
 	}
 }
 
