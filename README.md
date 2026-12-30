@@ -55,6 +55,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `WAITING_VIEW` | `false` | Release flag: the waiting view, only the gate and the time boarding starts on a black screen, from a Waiting button on every screen, and by itself once per route on reaching the gate (with `WALKING_VIEW` and `TURN_BY_LOCATION`); one press goes back. Adds an optional Gate to the trip card, kept on the glasses. Retire by 2027-06-30. |
 | `BNE_DIRECTIONS` | `false` | Release flag: serve Brisbane (BNE), its International and Domestic Terminals joined by an Airtrain leg; while off, BNE is not listed and `GET /v1/airports/BNE` answers 404. Retire by 2027-08-31. |
 | `BOARDING_VIEW` | `false` | Release flag, on only with `TRIP_CARD`: optional Seat and Group on the trip card, kept on the glasses and never sent, and a boarding view that opens by itself once per departure when boarding starts (40 min before), showing the gate and flight and the seat and group in large type; one press goes back, to the map when it opened over walking or waiting. Retire by 2027-07-31. |
+| `CABIN_OVERVIEW` | `false` | Release flag, on only with `BOARDING_VIEW` and `TRIP_CARD`: a simple outline of the cabin under the seat on the boarding view, with the trip card's seat marked and "Row 23 · Seat C" beneath; none when no seat is typed or the seat can't be placed. Retire by 2027-08-31. |
 
 ## How it ships
 
