@@ -47,6 +47,7 @@ export function useFeatures(): Features {
     startFromHere: q.data?.startFromHere === true,
     turnByLocation: q.data?.turnByLocation === true,
     waitingView: q.data?.waitingView === true,
+    boardingView: q.data?.boardingView === true,
   }
 }
 

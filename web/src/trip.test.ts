@@ -10,6 +10,8 @@ import {
   parseDeparture,
   parseFlight,
   parseGate,
+  parseGroup,
+  parseSeat,
   saveTrip,
   timeLeft,
   useNow,
@@ -97,6 +99,32 @@ describe('trip input', () => {
   })
 
   it.each([
+    ['23a', '23A'],
+    [' 1C ', '1C'],
+    ['123F', '123F'],
+    ['1234F', null],
+    ['A23', null],
+    ['23', null],
+    ['23AB', null],
+    ['', null],
+  ])('parseSeat(%j) is %s', (typed, want) => {
+    expect(parseSeat(typed)).toBe(want)
+  })
+
+  it.each([
+    ['3', '3'],
+    ['b', 'B'],
+    ['zone  2', 'ZONE 2'],
+    ['pre', 'PRE'],
+    ['GROUP 12', 'GROUP 12'],
+    ['GROUP 123', null],
+    ['Zone-2', null],
+    ['', null],
+  ])('parseGroup(%j) is %s', (typed, want) => {
+    expect(parseGroup(typed)).toBe(want)
+  })
+
+  it.each([
     ['14:30', '14:30'],
     ['1430', '14:30'],
     ['9:05', '09:05'],
@@ -157,6 +185,16 @@ describe('trip storage', () => {
     localStorage.setItem('travelGoggles.trip', JSON.stringify({ departure: '14:30', code: 'AB12CD', flight: 'UA 924' }))
     expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD', flight: 'UA 924' })
     expect(loadTrip()?.gate).toBeUndefined()
+  })
+
+  it('keeps the seat and group, and loads a trip saved before them without either', () => {
+    const trip = { departure: '14:30', code: 'AB12CD', flight: 'UA 924', seat: '23A', group: 'ZONE 2' }
+    saveTrip(trip)
+    expect(loadTrip()).toEqual(trip)
+    localStorage.setItem('travelGoggles.trip', JSON.stringify({ departure: '14:30', code: 'AB12CD', flight: 'UA 924' }))
+    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD', flight: 'UA 924' })
+    expect(loadTrip()?.seat).toBeUndefined()
+    expect(loadTrip()?.group).toBeUndefined()
   })
 
   it('falls back to memory for the session when storage is blocked', () => {

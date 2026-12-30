@@ -119,6 +119,8 @@ func run(args []string, log *slog.Logger) error {
 //	DFW_DIRECTIONS  directions at Dallas/Fort Worth; retire by 2027-07-31, two weeks after it is on in production
 //	WAITING_VIEW    the waiting view with only the gate and boarding time; retire by 2027-06-30, two weeks after it
 //	                is on in production
+//	BOARDING_VIEW   the boarding view with the gate, flight, seat and group, which needs TRIP_CARD too; retire by
+//	                2027-07-31, two weeks after it is on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
@@ -133,6 +135,7 @@ func features(getenv func(string) string) server.Features {
 		TurnByLocation: on("TURN_BY_LOCATION"),
 		DFWDirections:  on("DFW_DIRECTIONS"),
 		WaitingView:    on("WAITING_VIEW"),
+		BoardingView:   on("BOARDING_VIEW") && on("TRIP_CARD"),
 	}
 }
 

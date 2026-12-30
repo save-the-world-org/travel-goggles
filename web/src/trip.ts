@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
 // The traveler's trip: kept only in the glasses' own storage, never sent to the server (AGENTS.md, Rules).
-// Any field may be empty; the gate is left out when there is none.
-export type Trip = { departure: string; code: string; flight: string; gate?: string }
+// Any field may be empty; the gate, seat and group are left out when there are none.
+export type Trip = { departure: string; code: string; flight: string; gate?: string; seat?: string; group?: string }
 
 const KEY = 'travelGoggles.trip'
 
@@ -21,6 +21,9 @@ export function loadTrip(): Trip | null {
       flight: typeof t?.flight === 'string' ? t.flight : '',
       // Trips saved before the gate field load without one.
       ...(typeof t?.gate === 'string' && t.gate ? { gate: t.gate } : {}),
+      // Trips saved before the seat and group fields load without them.
+      ...(typeof t?.seat === 'string' && t.seat ? { seat: t.seat } : {}),
+      ...(typeof t?.group === 'string' && t.group ? { group: t.group } : {}),
     }
   } catch {
     return memory
@@ -62,6 +65,19 @@ export function parseFlight(typed: string): string | null {
 export function parseGate(typed: string): string | null {
   const g = typed.trim().toUpperCase()
   return /^[A-Z0-9]{1,4}$/.test(g) ? g : null
+}
+
+// parseSeat answers the seat in upper case, such as "23A", or null unless it is 1 to 3 digits and a letter.
+export function parseSeat(typed: string): string | null {
+  const s = typed.trim().toUpperCase()
+  return /^[0-9]{1,3}[A-Z]$/.test(s) ? s : null
+}
+
+// parseGroup answers the boarding group in upper case with single spaces, such as "3" or "ZONE 2", or null unless it
+// is up to 8 letters, digits and spaces.
+export function parseGroup(typed: string): string | null {
+  const g = typed.trim().replace(/\s+/g, ' ').toUpperCase()
+  return /^[A-Z0-9][A-Z0-9 ]{0,7}$/.test(g) ? g : null
 }
 
 // parseDeparture answers "HH:MM" for a time typed as 14:30, 1430 or 9:05, or null.

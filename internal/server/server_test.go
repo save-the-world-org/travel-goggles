@@ -77,6 +77,12 @@ func TestFeatures(t *testing.T) {
 	if _, body := get(t, handlerWith(t, Features{}), "/v1/features"); !strings.Contains(body, `"waitingView":false`) {
 		t.Fatalf("with WAITING_VIEW off, GET /v1/features = %s", body)
 	}
+	if _, body := get(t, handlerWith(t, Features{BoardingView: true}), "/v1/features"); !strings.Contains(body, `"boardingView":true`) {
+		t.Fatalf("with BOARDING_VIEW on, GET /v1/features = %s", body)
+	}
+	if _, body := get(t, handlerWith(t, Features{}), "/v1/features"); !strings.Contains(body, `"boardingView":false`) {
+		t.Fatalf("with BOARDING_VIEW off, GET /v1/features = %s", body)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			status, body := get(t, handlerWith(t, tt.f), "/v1/features")

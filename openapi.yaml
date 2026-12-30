@@ -145,6 +145,9 @@ components:
           format: uri
           readOnly: true
           type: string
+        boardingView:
+          description: "The boarding view: the gate and flight, and the seat and group kept on the glasses, opened when boarding starts (BOARDING_VIEW, with TRIP_CARD)."
+          type: boolean
         openMap:
           description: The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP).
           type: boolean
@@ -174,6 +177,7 @@ components:
         - startFromHere
         - turnByLocation
         - waitingView
+        - boardingView
       type: object
     GateNotFound:
       additionalProperties: false
