@@ -20,6 +20,43 @@ func iad(t *testing.T) *Airport {
 	return a
 }
 
+// Placed moves the gates OpenStreetMap holds, spaces the rest of their row between them by number, and scales every
+// length, leaving the airport it came from as it was.
+func TestPlaced(t *testing.T) {
+	a := iad(t)
+	b41, b50 := Point{-320, 640}, Point{-420, 660}
+	end, b45, b20 := a.Node("b-end").At, a.Node("gate-b45").At, a.Node("gate-b20").At
+	p := a.Placed(map[string]Point{"gate-b41": b41, "gate-b50": b50}, 1.25)
+	lerp := func(u, v Point, f float64) Point { return Point{u[0] + f*(v[0]-u[0]), u[1] + f*(v[1]-u[1])} }
+	tests := []struct {
+		id   string
+		want Point
+	}{
+		{"gate-b41", b41},
+		{"gate-b50", b50},
+		{"gate-b45", lerp(b41, b50, 4.0/9)},
+		{"gate-b51", lerp(b50, end, 1.0/29)},
+		{"gate-b78", lerp(b50, end, 28.0/29)},
+		{"gate-b20", b20},
+		{"b-mid", a.Node("b-mid").At},
+	}
+	for _, tt := range tests {
+		if got := p.Node(tt.id).At; math.Hypot(got[0]-tt.want[0], got[1]-tt.want[1]) > 1e-9 {
+			t.Errorf("%s at %v, want %v", tt.id, got, tt.want)
+		}
+	}
+	e := Edge{From: "b-mid", To: "gate-b41"}
+	if got, want := p.Length(e), math.Hypot(20, 40)*1.25; math.Abs(got-want) > 1e-9 || p.MetresPer() != 1.25 {
+		t.Errorf("placed length = %v, want %v; metres per map metre %v", got, want, p.MetresPer())
+	}
+	if a.Node("gate-b41").At == b41 || a.Node("gate-b45").At != b45 || a.MetresPer() != 1 || math.Abs(a.Length(e)-350.0/39) > 1e-9 {
+		t.Errorf("the original moved: b41 %v, b45 %v, scale %v, length %v", a.Node("gate-b41").At, a.Node("gate-b45").At, a.MetresPer(), a.Length(e))
+	}
+	if len(p.Nodes) != len(a.Nodes) || len(p.Edges) != len(a.Edges) || p.Places()[0] != a.Places()[0] {
+		t.Errorf("placed airport has %d nodes and %d edges, want %d and %d", len(p.Nodes), len(p.Edges), len(a.Nodes), len(a.Edges))
+	}
+}
+
 func TestGate(t *testing.T) {
 	a := iad(t)
 	tests := []struct {

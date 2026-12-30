@@ -154,6 +154,9 @@ components:
         openMap:
           description: The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP).
           type: boolean
+        openMapRoute:
+          description: The route, its distance and turns worked out on the gates where OpenStreetMap puts them, in real metres (OPEN_MAP_ROUTE, with OPEN_MAP).
+          type: boolean
         phoneLocation:
           description: Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION).
           type: boolean
@@ -175,6 +178,7 @@ components:
       required:
         - tripCard
         - openMap
+        - openMapRoute
         - walkingView
         - phoneLocation
         - startFromHere
@@ -510,6 +514,12 @@ components:
           description: "About how long the route takes: walking time plus train time."
           format: int64
           type: integer
+        placement:
+          description: "Where the places the route runs through sit: on the hand-traced schematic, or where OpenStreetMap puts the gates, with distances in real metres (OPEN_MAP_ROUTE)."
+          enum:
+            - schematic
+            - openstreetmap
+          type: string
         to:
           description: Name of the destination.
           type: string
@@ -546,6 +556,7 @@ components:
         - minutes
         - legs
         - turns
+        - placement
       type: object
     SharedPosition:
       additionalProperties: false

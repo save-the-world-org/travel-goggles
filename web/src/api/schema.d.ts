@@ -276,6 +276,8 @@ export interface components {
             cabinOverview: boolean;
             /** @description The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP). */
             openMap: boolean;
+            /** @description The route, its distance and turns worked out on the gates where OpenStreetMap puts them, in real metres (OPEN_MAP_ROUTE, with OPEN_MAP). */
+            openMapRoute: boolean;
             /** @description Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION). */
             phoneLocation: boolean;
             /** @description Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION). */
@@ -473,6 +475,11 @@ export interface components {
              * @description About how long the route takes: walking time plus train time.
              */
             minutes: number;
+            /**
+             * @description Where the places the route runs through sit: on the hand-traced schematic, or where OpenStreetMap puts the gates, with distances in real metres (OPEN_MAP_ROUTE).
+             * @enum {string}
+             */
+            placement: "schematic" | "openstreetmap";
             /** @description Name of the destination. */
             to: string;
             /**

@@ -68,6 +68,7 @@ type GateNotFound struct {
 type Features struct {
 	TripCard       bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
 	OpenMap        bool `json:"openMap" doc:"The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP)."`
+	OpenMapRoute   bool `json:"openMapRoute" doc:"The route, its distance and turns worked out on the gates where OpenStreetMap puts them, in real metres (OPEN_MAP_ROUTE, with OPEN_MAP)."`
 	WalkingView    bool `json:"walkingView" doc:"The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW)."`
 	PhoneLocation  bool `json:"phoneLocation" doc:"Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION)."`
 	StartFromHere  bool `json:"startFromHere" doc:"Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION)."`
@@ -193,13 +194,17 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 			Source:         a.Source, TrainSource: a.TrainSource, Outlines: a.Outlines, MapSource: "schematic", Places: []Place{},
 		}}
 		// When the real map cannot be had, the schematic stays; osmmap logs why.
+		places := a
 		if f.OpenMap && maps != nil {
 			if m, err := maps.Get(ctx, a); err == nil {
 				out.Body.Outlines, out.Body.MapGates = m.Outlines, m.Gates
 				out.Body.MapSource, out.Body.MapCredit = "openstreetmap", osmmap.Credit
+				if f.OpenMapRoute && m.Airport != nil {
+					places = m.Airport
+				}
 			}
 		}
-		for _, n := range a.Places() {
+		for _, n := range places.Places() {
 			out.Body.Places = append(out.Body.Places, place(n))
 		}
 		return out, nil
@@ -251,6 +256,18 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 				return nil, huma.Error404NotFound(fmt.Sprintf("place %s is not known at %s; GET /v1/airports/%s lists the places", id, a.Code, a.Code))
 			}
 		}
+		// With the real map lined up the route runs through the gates where OpenStreetMap puts them, in real metres;
+		// otherwise on the schematic. osmmap logs why a map cannot be had.
+		var m *osmmap.Map
+		if f.OpenMap && maps != nil && (f.OpenMapRoute || f.TurnByLocation) {
+			if got, err := maps.Get(ctx, a); err == nil {
+				m = got
+			}
+		}
+		placement := "schematic"
+		if f.OpenMapRoute && m != nil && m.Airport != nil {
+			a, placement = m.Airport, "openstreetmap"
+		}
 		var r *route.Route
 		if fromHere {
 			s, herr := snapHere(store, a, in.Token)
@@ -267,12 +284,11 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 		if err != nil {
 			return nil, err
 		}
+		r.Placement = placement
 		// Without the real map lined up the turns have no real-world position, and the walking view stays on taps.
-		if f.TurnByLocation && f.OpenMap && maps != nil {
-			if m, err := maps.Get(ctx, a); err == nil && m.LatLon != nil {
-				for i := range r.Turns {
-					r.Turns[i].Lat, r.Turns[i].Lon = m.LatLon(r.Turns[i].At)
-				}
+		if f.TurnByLocation && m != nil && m.LatLon != nil {
+			for i := range r.Turns {
+				r.Turns[i].Lat, r.Turns[i].Lon = m.LatLon(r.Turns[i].At)
 			}
 		}
 		return &routeOutput{Body: *r}, nil

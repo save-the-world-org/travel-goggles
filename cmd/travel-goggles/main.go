@@ -124,6 +124,8 @@ func run(args []string, log *slog.Logger) error {
 //	                2027-07-31, two weeks after it is on in production
 //	CABIN_OVERVIEW  the cabin outline with the seat marked on the boarding view, which needs BOARDING_VIEW and
 //	                TRIP_CARD too; retire by 2027-08-31, two weeks after it is on in production
+//	OPEN_MAP_ROUTE  the route, its distance and turns on the gates where OpenStreetMap puts them, which needs OPEN_MAP
+//	                too; retire by 2027-09-30, two weeks after it is on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
@@ -132,6 +134,7 @@ func features(getenv func(string) string) server.Features {
 	return server.Features{
 		TripCard:       on("TRIP_CARD"),
 		OpenMap:        on("OPEN_MAP"),
+		OpenMapRoute:   on("OPEN_MAP_ROUTE") && on("OPEN_MAP"),
 		WalkingView:    on("WALKING_VIEW"),
 		PhoneLocation:  on("PHONE_LOCATION"),
 		StartFromHere:  on("START_FROM_HERE") && on("PHONE_LOCATION"),

@@ -38,6 +38,8 @@ export function Directions(props: {
   // The real map, behind OPEN_MAP; the server falls back to the schematic when OpenStreetMap can't be had.
   const { openMap } = useFeatures()
   const real = openMap && detail.data?.mapSource === 'openstreetmap'
+  // Behind OPEN_MAP_ROUTE the route runs through the gates where OpenStreetMap puts them, and says so.
+  const placed = real && r?.placement === 'openstreetmap'
 
   return (
     <Screen title={here ? `From where you are to ${to.name}` : `To ${to.name}`}>
@@ -78,7 +80,12 @@ export function Directions(props: {
       </div>
       <p className="text-dim text-xs">
         {here ? 'From where you are, on an estimated map.' : `From ${from.name}.`}{' '}
-        {real ? 'Map from OpenStreetMap; route drawn on it' : 'Map is a schematic, not surveyed'}; times assume 1.3 m/s.
+        {placed
+          ? 'Map, gates and distances from OpenStreetMap'
+          : real
+            ? 'Map from OpenStreetMap; route drawn on it'
+            : 'Map is a schematic, not surveyed'}
+        ; times assume 1.3 m/s.
       </p>
     </Screen>
   )

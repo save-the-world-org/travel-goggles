@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,10 +45,19 @@ type Edge struct {
 	RideMinutes int    `json:"rideMinutes,omitempty"`
 }
 
-// Length is the straight distance between the edge's ends, in metres.
+// Length is the straight distance between the edge's ends, in real metres.
 func (a *Airport) Length(e Edge) float64 {
 	p, q := a.byID[e.From].At, a.byID[e.To].At
-	return math.Hypot(q[0]-p[0], q[1]-p[1])
+	return math.Hypot(q[0]-p[0], q[1]-p[1]) * a.MetresPer()
+}
+
+// MetresPer answers how many real metres one metre of the map is: 1 for the schematic, the fit's scale for an
+// airport Placed by OpenStreetMap.
+func (a *Airport) MetresPer() float64 {
+	if a.metresPer == 0 {
+		return 1
+	}
+	return a.metresPer
 }
 
 // Outline is a building's footprint.
@@ -123,7 +133,52 @@ type Airport struct {
 	Edges        []Edge    `json:"edges"`
 	GateRows     []gateRow `json:"gateRows"`
 
-	byID map[string]*Node
+	byID      map[string]*Node
+	rows      []gateRow // the gate rows parse laid out, which Placed spaces again
+	metresPer float64   // real metres per map metre; 0 is 1
+}
+
+// Placed answers a copy of the airport with each gate in pos (by node id) moved there, each other gate of a row
+// spaced by number between the nearest gates of its row that pos holds (or the row's ends), and every length
+// multiplied by metresPer, so that it is in real metres. The airport itself is left as it is.
+func (a *Airport) Placed(pos map[string]Point, metresPer float64) *Airport {
+	p := *a
+	p.Nodes = slices.Clone(a.Nodes)
+	p.byID = make(map[string]*Node, len(p.Nodes))
+	for i := range p.Nodes {
+		p.byID[p.Nodes[i].ID] = &p.Nodes[i]
+	}
+	p.metresPer = metresPer
+	for id, at := range pos {
+		if n := p.byID[id]; n != nil && n.Kind == KindGate {
+			n.At = at
+		}
+	}
+	for _, r := range a.rows {
+		// ids runs from the row's From end through its gates in order to its To end.
+		ids := []string{r.From}
+		for g := r.First; g <= r.Last; g++ {
+			ids = append(ids, gateID(r.Prefix, g))
+		}
+		ids = append(ids, r.To)
+		lo := 0
+		for hi := 1; hi < len(ids); hi++ {
+			if _, ok := pos[ids[hi]]; !ok && hi < len(ids)-1 {
+				continue
+			}
+			u, v := p.byID[ids[lo]].At, p.byID[ids[hi]].At
+			for i := lo + 1; i < hi; i++ {
+				f := float64(i-lo) / float64(hi-lo)
+				p.byID[ids[i]].At = Point{u[0] + f*(v[0]-u[0]), u[1] + f*(v[1]-u[1])}
+			}
+			lo = hi
+		}
+	}
+	return &p
+}
+
+func gateID(prefix string, number int) string {
+	return strings.ToLower(fmt.Sprintf("gate-%s%d", prefix, number))
 }
 
 // ToMap answers where p lies on the schematic, in metres from its centre point, or false where the airport has no
@@ -272,7 +327,7 @@ func parse(b []byte) (*Airport, error) {
 		for i := 0; i < n; i++ {
 			f := float64(i+1) / float64(n+1)
 			g := Node{
-				ID:   strings.ToLower(fmt.Sprintf("gate-%s%d", r.Prefix, r.First+i)),
+				ID:   gateID(r.Prefix, r.First+i),
 				Name: fmt.Sprintf("Gate %s%d", r.Prefix, r.First+i),
 				Kind: KindGate,
 				Area: r.Area,
@@ -284,7 +339,7 @@ func parse(b []byte) (*Airport, error) {
 		}
 		a.Edges = append(a.Edges, Edge{From: prev, To: r.To})
 	}
-	a.GateRows = nil
+	a.rows, a.GateRows = a.GateRows, nil
 	// Appending moved the nodes: index them again.
 	a.byID = map[string]*Node{}
 	for i := range a.Nodes {
