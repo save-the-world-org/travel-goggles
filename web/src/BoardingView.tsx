@@ -1,18 +1,21 @@
+import { CabinOverview, placeSeat } from './CabinOverview'
 import { useFocusOnMount } from './focus'
 import { UNKNOWN } from './format'
 
 // BoardingView opens when boarding starts: the gate and flight, then the seat and boarding group in large type, light on
 // black. A seat or group the trip card doesn't hold is left out, never a placeholder. The whole screen is one Back
 // button, so a touchpad press (Enter) goes back. gate is the trip card's; without one, chosen is the gate being walked
-// to, such as "Gate B41". flight, seat and group are the trip card's.
+// to, such as "Gate B41". flight, seat and group are the trip card's. With cabin (CABIN_OVERVIEW), an outline of the
+// cabin with the seat marked goes beneath, when the seat is one it can place.
 export function BoardingView(props: {
   gate?: string | null
   chosen?: string | null
   flight?: string | null
   seat?: string | null
   group?: string | null
+  cabin?: boolean
 }) {
-  const { gate, chosen, flight, seat, group } = props
+  const { gate, chosen, flight, seat, group, cabin } = props
   const back = useFocusOnMount<HTMLButtonElement>()
   const shown = gate || chosen?.replace(/^Gate\s+/, '') || UNKNOWN
 
@@ -46,6 +49,11 @@ export function BoardingView(props: {
                 <span className="text-7xl font-bold">{group}</span>
               </span>
             )}
+          </span>
+        )}
+        {cabin && placeSeat(seat) && (
+          <span className="mt-4">
+            <CabinOverview seat={seat} />
           </span>
         )}
       </button>

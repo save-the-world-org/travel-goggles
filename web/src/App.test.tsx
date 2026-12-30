@@ -32,6 +32,8 @@ let shared: { lat: number; lon: number; accuracy: number } | null = null
 let waitingView = false
 // The BOARDING_VIEW flag.
 let boardingView = false
+// The CABIN_OVERVIEW flag.
+let cabinOverview = false
 
 // The turns' real-world positions with TURN_BY_LOCATION on: due north of one another, a thousandth of a degree of
 // latitude being about 111 m.
@@ -45,7 +47,7 @@ function api(req: Request): Response {
   const paired = req.headers.get('X-Pairing-Token') === token
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation, waitingView, boardingView })
+      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation, waitingView, boardingView, cabinOverview })
     case '/v1/pairings':
       return json(201, { code: 'K7M3QX', token, expiresAt: '2026-12-30T12:15:00Z' })
     case '/v1/pairing/position':
@@ -1085,7 +1087,7 @@ describe('Boarding view', () => {
   afterEach(() => {
     cleanup()
     clearTrip()
-    boardingView = tripCard = waitingView = walkingView = false
+    boardingView = tripCard = waitingView = walkingView = cabinOverview = false
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -1165,6 +1167,26 @@ describe('Boarding view', () => {
     // Nothing the page sent carries the seat or group, nor any of the trip.
     expect(sent.length).toBeGreaterThan(0)
     for (const s of sent) expect(s).not.toMatch(/23A|ZONE|14:30/i)
+  })
+
+  it.each([
+    [true, ['23', 'C']],
+    [false, null],
+  ])('with CABIN_OVERVIEW %s and seat 23C, the boarding view that opens by itself marks %j', async (on, want) => {
+    cabinOverview = on
+    saveTrip({ departure: '13:10', code: '', flight: 'UA 924', gate: 'B41', seat: '23C', group: '3' })
+    renderApp()
+    await screen.findByRole('button', { name: /IAD/ })
+    await waitFor(() => expect(sent.some((s) => s.includes('/v1/features'))).toBe(true))
+    await minutes(5)
+    expect(await screen.findByRole('heading', { name: 'Boarding' })).toBeTruthy()
+    expect(lines()).toEqual(['Gate B41', 'UA 924', 'Seat23C', 'Group3'])
+    const marked = screen.queryAllByTestId('cabin-seat')
+    expect(marked.length ? [marked[0].getAttribute('data-row'), marked[0].getAttribute('data-letter')] : null).toEqual(want)
+    expect(marked.length).toBe(on ? 1 : 0)
+    expect(text('cabin-caption')).toBe(on ? 'Row 23 · Seat C' : null)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    for (const s of sent) expect(s).not.toMatch(/23C/i)
   })
 
   it('opens by itself when boarding starts, with the seat and group large, once per departure', async () => {

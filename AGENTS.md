@@ -87,6 +87,11 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   then the seat and group in large type, left out when not typed, the whole screen one Back button. `App` opens it by
   itself once per saved departure when the glasses' clock reaches boarding (departure − 40 min). Retire by
   2027-07-31, two weeks after it is on in production.
+- `CABIN_OVERVIEW` (on only with `BOARDING_VIEW` and `TRIP_CARD`): a generic cabin outline under the seat on the
+  boarding view (`src/CabinOverview.tsx`, inline SVG, `aria-hidden` inside the Back button), sideways with the nose on
+  the left, rows 1 to the larger of 30 and the seat's row, 3-3 for A–F and 3-4-3 for G–K, the seat filled in `accent`
+  and "Row 23 · Seat C" beneath. A seat it can't place (I, L–Z, row 0 or over 99) draws none. Retire by 2027-08-31,
+  two weeks after it is on in production.
 
 ## Likes and dislikes
 

@@ -148,6 +148,9 @@ components:
         boardingView:
           description: "The boarding view: the gate and flight, and the seat and group kept on the glasses, opened when boarding starts (BOARDING_VIEW, with TRIP_CARD)."
           type: boolean
+        cabinOverview:
+          description: An outline of the cabin on the boarding view with the trip card's seat marked (CABIN_OVERVIEW, with BOARDING_VIEW and TRIP_CARD).
+          type: boolean
         openMap:
           description: The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP).
           type: boolean
@@ -178,6 +181,7 @@ components:
         - turnByLocation
         - waitingView
         - boardingView
+        - cabinOverview
       type: object
     GateNotFound:
       additionalProperties: false

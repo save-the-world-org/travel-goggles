@@ -37,10 +37,36 @@ describe('BoardingView', () => {
     if (!want[3]) expect(screen.queryByText('Group')).toBeNull()
   })
 
-  it('focuses Back on mount, and Enter goes back', async () => {
+  it('with cabin and seat 23C, shows the cabin outline with row 23, seat C marked under the seat', () => {
+    render(<BoardingView gate="B41" flight="UA 924" seat="23C" group="3" cabin />)
+    expect(text('boarding-seat')).toBe('Seat23C')
+    const marked = screen.getAllByTestId('cabin-seat')
+    expect(marked).toHaveLength(1)
+    expect([marked[0].getAttribute('data-row'), marked[0].getAttribute('data-letter')]).toEqual(['23', 'C'])
+    expect(text('cabin-caption')).toBe('Row 23 · Seat C')
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
+  })
+
+  it.each([
+    ['no seat', { cabin: true }],
+    ['a seat it cannot place', { cabin: true, seat: '23L' }],
+    ['the cabin overview off', { cabin: false, seat: '23C' }],
+    ['the cabin overview not given', { seat: '23C' }],
+  ])('with %s, shows no cabin outline and nothing else changes', (_, props: { cabin?: boolean; seat?: string }) => {
+    const { container } = render(<BoardingView gate="B41" flight="UA 924" group="3" {...props} />)
+    expect(screen.queryByTestId('cabin-overview')).toBeNull()
+    expect(container.querySelector('svg')).toBeNull()
+    const shown = container.innerHTML
+    cleanup()
+    const plain = render(<BoardingView gate="B41" flight="UA 924" group="3" seat={props.seat} />)
+    expect(plain.container.innerHTML).toBe(shown)
+  })
+
+  it.each([[undefined], ['23C'], ['41J']])('focuses Back on mount, and Enter goes back (cabin seat %j)', async (seat) => {
     const back = vi.spyOn(history, 'back').mockImplementation(() => {})
     const user = userEvent.setup()
-    render(<BoardingView gate="B41" flight="UA 924" seat="23A" group="3" />)
+    render(<BoardingView gate="B41" flight="UA 924" seat={seat ?? '23A'} group="3" cabin={seat !== undefined} />)
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' })))
     await user.keyboard('{Enter}')
     expect(back).toHaveBeenCalledTimes(1)

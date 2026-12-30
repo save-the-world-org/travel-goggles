@@ -122,6 +122,8 @@ func run(args []string, log *slog.Logger) error {
 //	BNE_DIRECTIONS  directions at Brisbane; retire by 2027-08-31, two weeks after it is on in production
 //	BOARDING_VIEW   the boarding view with the gate, flight, seat and group, which needs TRIP_CARD too; retire by
 //	                2027-07-31, two weeks after it is on in production
+//	CABIN_OVERVIEW  the cabin outline with the seat marked on the boarding view, which needs BOARDING_VIEW and
+//	                TRIP_CARD too; retire by 2027-08-31, two weeks after it is on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
@@ -138,6 +140,7 @@ func features(getenv func(string) string) server.Features {
 		WaitingView:    on("WAITING_VIEW"),
 		BNEDirections:  on("BNE_DIRECTIONS"),
 		BoardingView:   on("BOARDING_VIEW") && on("TRIP_CARD"),
+		CabinOverview:  on("CABIN_OVERVIEW") && on("BOARDING_VIEW") && on("TRIP_CARD"),
 	}
 }
 

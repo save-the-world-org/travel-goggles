@@ -21,7 +21,8 @@ function screenOf(state: unknown): Screen {
 }
 
 export function App() {
-  const { tripCard, walkingView, startFromHere, turnByLocation, waitingView, boardingView } = useFeatures()
+  const { tripCard, walkingView, startFromHere, turnByLocation, waitingView, boardingView, cabinOverview } =
+    useFeatures()
   // Ticks each minute, so the trip on the glasses is read again below.
   useNow()
   // The pairing lives here, so it survives leaving the airport screen and its position reaches the walking view.
@@ -86,7 +87,14 @@ export function App() {
   if (screen === 'boarding' && boardingView) {
     const trip = tripCard ? loadTrip() : null
     return (
-      <BoardingView gate={trip?.gate} chosen={gate?.name} flight={trip?.flight} seat={trip?.seat} group={trip?.group} />
+      <BoardingView
+        gate={trip?.gate}
+        chosen={gate?.name}
+        flight={trip?.flight}
+        seat={trip?.seat}
+        group={trip?.group}
+        cabin={cabinOverview}
+      />
     )
   }
   // The waiting view, like the trip card, needs none of the choices, so it survives a reload.
