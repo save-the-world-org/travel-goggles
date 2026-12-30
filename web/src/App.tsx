@@ -6,19 +6,24 @@ import { Directions } from './Directions'
 import { TripCard } from './TripCard'
 import { WalkingView } from './WalkingView'
 import { WaitingView } from './WaitingView'
-import { loadTrip } from './trip'
+import { BoardingView } from './BoardingView'
+import { boardingStarts, departureAt, loadTrip, useNow } from './trip'
 import { useFeatures, type Place } from './api/client'
 
 // The screens, each one history entry at most: the glasses' host allows five, and Back is history.back().
-type Screen = 'airport' | 'gate' | 'directions' | 'walking' | 'trip' | 'waiting'
+type Screen = 'airport' | 'gate' | 'directions' | 'walking' | 'trip' | 'waiting' | 'boarding'
 
 function screenOf(state: unknown): Screen {
   const s = (state as { screen?: Screen } | null)?.screen
-  return s === 'gate' || s === 'directions' || s === 'walking' || s === 'trip' || s === 'waiting' ? s : 'airport'
+  return s === 'gate' || s === 'directions' || s === 'walking' || s === 'trip' || s === 'waiting' || s === 'boarding'
+    ? s
+    : 'airport'
 }
 
 export function App() {
-  const { tripCard, walkingView, startFromHere, turnByLocation, waitingView } = useFeatures()
+  const { tripCard, walkingView, startFromHere, turnByLocation, waitingView, boardingView } = useFeatures()
+  // Ticks each minute, so the trip on the glasses is read again below.
+  useNow()
   // The pairing lives here, so it survives leaving the airport screen and its position reaches the walking view.
   const phone = usePhoneLocation()
   const token = startFromHere && phone.pairing && !phone.expired ? phone.pairing.token : null
@@ -31,12 +36,32 @@ export function App() {
   const [turn, setTurn] = useState(0)
   // Whether this walk has reached the gate and opened the waiting view, so it opens by itself once per route.
   const [arrived, setArrived] = useState(false)
+  // The departure the boarding view last opened for, so it opens by itself once per saved departure.
+  const [boarded, setBoarded] = useState<string | null>(null)
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => setScreen(screenOf(e.state))
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
+
+  // Once boarding starts, the boarding view opens by itself. departureAt rolls a time gone today to tomorrow, so a
+  // departure already gone opens nothing. From walking or waiting it takes that entry, so Back reaches the map; from any
+  // other screen it adds one.
+  // The trip is read again each minute, so a departure saved on the trip card arms it.
+  const departure = boardingView && tripCard ? loadTrip()?.departure || null : null
+  useEffect(() => {
+    if (departure === null || boarded === departure) return
+    const due = boardingStarts(departureAt(new Date(), departure)).getTime()
+    const timer = setTimeout(() => {
+      setBoarded(departure)
+      if (screen === 'boarding') return
+      if (screen === 'walking' || screen === 'waiting') history.replaceState({ screen: 'boarding' }, '')
+      else history.pushState({ screen: 'boarding' }, '')
+      setScreen('boarding')
+    }, Math.max(0, due - Date.now()))
+    return () => clearTimeout(timer)
+  }, [boarded, departure, screen])
 
   // A turn reached by location moves the walk on, never back, and adds no history entry.
   const reach = useCallback((i: number) => setTurn((t) => Math.max(t, i)), [])
@@ -57,6 +82,13 @@ export function App() {
     waitFromWalking()
   }, [waitFromWalking])
 
+  // The boarding view needs none of the choices either; the seat and group come from the trip on the glasses.
+  if (screen === 'boarding' && boardingView) {
+    const trip = tripCard ? loadTrip() : null
+    return (
+      <BoardingView gate={trip?.gate} chosen={gate?.name} flight={trip?.flight} seat={trip?.seat} group={trip?.group} />
+    )
+  }
   // The waiting view, like the trip card, needs none of the choices, so it survives a reload.
   if (screen === 'waiting' && waitingView) {
     const trip = tripCard ? loadTrip() : null
@@ -64,7 +96,7 @@ export function App() {
   }
   // The trip card needs none of the choices, so it survives a reload.
   if (screen === 'trip' && tripCard) {
-    return <TripCard onWaiting={wait} />
+    return <TripCard onWaiting={wait} seats={boardingView} />
   }
   // A reload mid-flow has lost the choices: start again from the airport.
   if (screen === 'walking' && walkingView && airport && gate && start) {

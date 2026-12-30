@@ -73,6 +73,7 @@ type Features struct {
 	StartFromHere  bool `json:"startFromHere" doc:"Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION)."`
 	TurnByLocation bool `json:"turnByLocation" doc:"The walking view counts down to and moves on at each turn by the shared location; the route's turns carry lat and lon (TURN_BY_LOCATION)."`
 	WaitingView    bool `json:"waitingView" doc:"The waiting view: only the gate and boarding time, chosen by hand or opened on reaching the gate (WAITING_VIEW)."`
+	BoardingView   bool `json:"boardingView" doc:"The boarding view: the gate and flight, and the seat and group kept on the glasses, opened when boarding starts (BOARDING_VIEW, with TRIP_CARD)."`
 	// DFWDirections serves DFW (DFW_DIRECTIONS). The binary drops DFW from the airports it serves when it is off, so
 	// the UI never needs it.
 	DFWDirections bool `json:"-"`

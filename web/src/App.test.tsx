@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/preact'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/preact'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from './App'
@@ -30,6 +30,8 @@ let turnByLocation = false
 let shared: { lat: number; lon: number; accuracy: number } | null = null
 // The WAITING_VIEW flag.
 let waitingView = false
+// The BOARDING_VIEW flag.
+let boardingView = false
 
 // The turns' real-world positions with TURN_BY_LOCATION on: due north of one another, a thousandth of a degree of
 // latitude being about 111 m.
@@ -43,7 +45,7 @@ function api(req: Request): Response {
   const paired = req.headers.get('X-Pairing-Token') === token
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation, waitingView })
+      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation, waitingView, boardingView })
     case '/v1/pairings':
       return json(201, { code: 'K7M3QX', token, expiresAt: '2026-12-30T12:15:00Z' })
     case '/v1/pairing/position':
@@ -1060,6 +1062,198 @@ describe('DFW', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe('Train to Terminal D, about 6 min'))
+  })
+})
+
+describe('Boarding view', () => {
+  // Every request the app makes: its address, headers and body.
+  let sent: string[]
+
+  beforeEach(() => {
+    history.replaceState(null, '')
+    clearTrip()
+    boardingView = tripCard = waitingView = walkingView = true
+    sent = []
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
+      sent.push([input.method, input.url, JSON.stringify([...input.headers]), await input.clone().text()].join(' '))
+      return api(input)
+    }))
+    // Boarding for a 13:10 departure starts at 12:30, five minutes on.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 11, 29, 12, 25))
+  })
+  afterEach(() => {
+    cleanup()
+    clearTrip()
+    boardingView = tripCard = waitingView = walkingView = false
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  const setup = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const minutes = (n: number) =>
+    act(() => {
+      vi.advanceTimersByTime(n * 60_000)
+    })
+  const text = (id: string) => screen.queryByTestId(id)?.textContent ?? null
+  const lines = () => ['boarding-gate', 'boarding-flight', 'boarding-seat', 'boarding-group'].map(text)
+  const press = async (user: ReturnType<typeof setup>) => {
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' })))
+    await user.keyboard('{Enter}')
+  }
+  async function openTrip() {
+    history.replaceState({ screen: 'trip' }, '')
+    renderApp()
+    const departs = await screen.findByLabelText('Departs')
+    await waitFor(() => expect(document.activeElement).toBe(departs))
+  }
+
+  it.each([
+    ['BOARDING_VIEW', () => (boardingView = false)],
+    ['TRIP_CARD', () => (tripCard = false)],
+  ])('with %s off, the trip card has no Seat or Group and boarding opens nothing', async (_, off) => {
+    off()
+    saveTrip({ departure: '13:10', code: '', flight: 'UA 924', gate: 'B41', seat: '23A', group: '3' })
+    if (tripCard) await openTrip()
+    else {
+      renderApp()
+      await screen.findByRole('button', { name: /IAD/ })
+    }
+    await waitFor(() => expect(sent.some((s) => s.includes('/v1/features'))).toBe(true))
+    expect(screen.queryByLabelText('Seat')).toBeNull()
+    expect(screen.queryByLabelText('Group')).toBeNull()
+    await minutes(10)
+    expect(screen.queryByRole('heading', { name: 'Boarding' })).toBeNull()
+  })
+
+  it('keeps the seat and group on the glasses, refuses a malformed one, and Clear trip clears them', async () => {
+    const user = setup()
+    await openTrip()
+    await user.type(screen.getByLabelText('Departs'), '14:30')
+    await user.type(screen.getByLabelText('Seat'), 'A23{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toBe('The seat is a row of up to 3 digits and a letter, such as 23A.')
+    expect(loadTrip()).toBeNull()
+    await user.clear(screen.getByLabelText('Seat'))
+    await user.type(screen.getByLabelText('Seat'), '23a')
+    await user.type(screen.getByLabelText('Group'), 'zone-2{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toBe('The group is up to 8 letters, digits and spaces, such as 3 or Zone 2.')
+    await user.clear(screen.getByLabelText('Group'))
+    await user.type(screen.getByLabelText('Group'), 'zone 2{Enter}')
+    await waitFor(() => expect(loadTrip()).toEqual({ departure: '14:30', code: '', flight: '', seat: '23A', group: 'ZONE 2' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // A reload keeps them.
+    cleanup()
+    await openTrip()
+    expect((screen.getByLabelText('Seat') as HTMLInputElement).value).toBe('23A')
+    expect((screen.getByLabelText('Group') as HTMLInputElement).value).toBe('ZONE 2')
+
+    // Every control is reachable from the keyboard, Seat and Group on one row after Gate.
+    screen.getByLabelText('Gate').focus()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByLabelText('Seat'))
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByLabelText('Group'))
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save' }))
+
+    await user.click(screen.getByRole('button', { name: 'Clear trip' }))
+    expect(loadTrip()).toBeNull()
+    expect((screen.getByLabelText('Seat') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Group') as HTMLInputElement).value).toBe('')
+
+    // Nothing the page sent carries the seat or group, nor any of the trip.
+    expect(sent.length).toBeGreaterThan(0)
+    for (const s of sent) expect(s).not.toMatch(/23A|ZONE|14:30/i)
+  })
+
+  it('opens by itself when boarding starts, with the seat and group large, once per departure', async () => {
+    saveTrip({ departure: '13:10', code: '', flight: 'UA 924', gate: 'B41', seat: '23A', group: '3' })
+    const user = setup()
+    renderApp()
+    await screen.findByRole('button', { name: /IAD/ })
+    await waitFor(() => expect(sent.some((s) => s.includes('/v1/features'))).toBe(true))
+    await minutes(4)
+    expect(screen.queryByRole('heading', { name: 'Boarding' })).toBeNull()
+    const push = vi.spyOn(history, 'pushState')
+    await minutes(1)
+    expect(await screen.findByRole('heading', { name: 'Boarding' })).toBeTruthy()
+    // Over any other screen it adds one entry.
+    expect(push).toHaveBeenCalledTimes(1)
+    push.mockRestore()
+    expect(lines()).toEqual(['Gate B41', 'UA 924', 'Seat23A', 'Group3'])
+    expect(screen.getByText('23A').className).toContain('text-7xl')
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+
+    await press(user)
+    expect(await screen.findByRole('heading', { name: 'Choose airport' })).toBeTruthy()
+    await minutes(5)
+    expect(screen.queryByRole('heading', { name: 'Boarding' })).toBeNull()
+    for (const s of sent) expect(s).not.toMatch(/23A|13:10/)
+  })
+
+  it('shows only the gate and flight without a seat or group, when boarding has already started on opening', async () => {
+    vi.setSystemTime(new Date(2026, 11, 29, 12, 45))
+    saveTrip({ departure: '13:10', code: '', flight: '' })
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Boarding' })).toBeTruthy()
+    expect(lines()).toEqual(['Gate —', '—', null, null])
+    expect(screen.queryByText('Seat')).toBeNull()
+    expect(screen.queryByText('Group')).toBeNull()
+  })
+
+  it('on a reload at the boarding view, stays there and adds no history entry', async () => {
+    vi.setSystemTime(new Date(2026, 11, 29, 12, 45))
+    saveTrip({ departure: '13:10', code: '', flight: 'UA 924', seat: '23A', group: '3' })
+    history.replaceState({ screen: 'boarding' }, '')
+    const push = vi.spyOn(history, 'pushState')
+    const replace = vi.spyOn(history, 'replaceState')
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Boarding' })).toBeTruthy()
+    await minutes(1)
+    expect(lines()).toEqual(['Gate —', 'UA 924', 'Seat23A', 'Group3'])
+    expect(push).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    push.mockRestore()
+    replace.mockRestore()
+  })
+
+  it('opens nothing for a departure already gone', async () => {
+    vi.setSystemTime(new Date(2026, 11, 29, 13, 15))
+    saveTrip({ departure: '13:10', code: '', flight: 'UA 924' })
+    renderApp()
+    await screen.findByRole('button', { name: /IAD/ })
+    await waitFor(() => expect(sent.some((s) => s.includes('/v1/features'))).toBe(true))
+    await minutes(1)
+    expect(screen.queryByRole('heading', { name: 'Boarding' })).toBeNull()
+  })
+
+  it.each(['walking', 'waiting'])('from %s, takes its entry, and one press lands on the map', async (over) => {
+    saveTrip({ departure: '13:10', code: '', flight: 'UA 924', seat: '23A', group: '3' })
+    const user = setup()
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await user.click(await screen.findByRole('button', { name: east.name }))
+    await screen.findByTestId('turn')
+    if (over === 'waiting') {
+      await user.click(screen.getByRole('button', { name: 'Waiting' }))
+      await screen.findByRole('heading', { name: 'Waiting' })
+    }
+    const push = vi.spyOn(history, 'pushState')
+    const replace = vi.spyOn(history, 'replaceState')
+    await minutes(5)
+    expect(await screen.findByRole('heading', { name: 'Boarding' })).toBeTruthy()
+    // The chosen gate shows when the trip card has none.
+    expect(lines()).toEqual(['Gate B41', 'UA 924', 'Seat23A', 'Group3'])
+    // It takes the entry it opened over and adds none.
+    expect(push).not.toHaveBeenCalled()
+    expect(replace).toHaveBeenCalledTimes(1)
+    expect(replace).toHaveBeenCalledWith({ screen: 'boarding' }, '')
+    push.mockRestore()
+    replace.mockRestore()
+    await press(user)
+    expect(await screen.findByRole('heading', { name: 'To Gate B41' })).toBeTruthy()
   })
 })
 

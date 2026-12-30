@@ -12,6 +12,8 @@ import {
   parseDeparture,
   parseFlight,
   parseGate,
+  parseGroup,
+  parseSeat,
   saveTrip,
   timeLeft,
   useNow,
@@ -20,13 +22,16 @@ import {
 
 // TripCard keeps the departure time, confirmation code and flight on the glasses and counts down to check-in closing and
 // boarding. Nothing here calls the API. onWaiting, behind WAITING_VIEW, adds the Gate field and a Waiting button.
-export function TripCard({ onWaiting }: { onWaiting?: () => void }) {
+// seats, behind BOARDING_VIEW, adds the Seat and Group fields on one row.
+export function TripCard({ onWaiting, seats = false }: { onWaiting?: () => void; seats?: boolean }) {
   const now = useNow()
   const [trip, setTrip] = useState<Trip | null>(loadTrip)
   const [departure, setDeparture] = useState(trip?.departure ?? '')
   const [code, setCode] = useState(trip?.code ?? '')
   const [flight, setFlight] = useState(trip?.flight ?? '')
   const [gate, setGate] = useState(trip?.gate ?? '')
+  const [seat, setSeat] = useState(trip?.seat ?? '')
+  const [group, setGroup] = useState(trip?.group ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const first = useFocusOnMount<HTMLInputElement>()
 
@@ -40,13 +45,26 @@ export function TripCard({ onWaiting }: { onWaiting?: () => void }) {
     if (c === null) return setProblem('The confirmation code is 6 letters or digits.')
     if (f === null) return setProblem('The flight is up to 8 letters, digits and spaces, such as UA 924.')
     if (g === null) return setProblem('The gate is up to 4 letters or digits, such as B41.')
-    const next: Trip = { departure: d, code: c, flight: f, ...(g ? { gate: g } : {}) }
+    const s = seat.trim() ? parseSeat(seat) : ''
+    const gr = group.trim() ? parseGroup(group) : ''
+    if (s === null) return setProblem('The seat is a row of up to 3 digits and a letter, such as 23A.')
+    if (gr === null) return setProblem('The group is up to 8 letters, digits and spaces, such as 3 or Zone 2.')
+    const next: Trip = {
+      departure: d,
+      code: c,
+      flight: f,
+      ...(g ? { gate: g } : {}),
+      ...(s ? { seat: s } : {}),
+      ...(gr ? { group: gr } : {}),
+    }
     saveTrip(next)
     setTrip(next)
     setDeparture(d)
     setCode(c)
     setFlight(f)
     setGate(g)
+    setSeat(s)
+    setGroup(gr)
     setProblem(null)
   }
 
@@ -57,6 +75,8 @@ export function TripCard({ onWaiting }: { onWaiting?: () => void }) {
     setCode('')
     setFlight('')
     setGate('')
+    setSeat('')
+    setGroup('')
     setProblem(null)
   }
 
@@ -104,7 +124,7 @@ export function TripCard({ onWaiting }: { onWaiting?: () => void }) {
             autoCapitalize="characters"
             autoComplete="off"
           />
-          {!onWaiting && saveButton}
+          {!onWaiting && !seats && saveButton}
         </label>
         {onWaiting && (
           <label className="flex items-center gap-3">
@@ -117,8 +137,35 @@ export function TripCard({ onWaiting }: { onWaiting?: () => void }) {
               autoCapitalize="characters"
               autoComplete="off"
             />
-            {saveButton}
+            {!seats && saveButton}
           </label>
+        )}
+        {seats && (
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-3">
+              <span className="w-32">Seat</span>
+              <input
+                className="field w-20"
+                value={seat}
+                onInput={(e) => setSeat((e.target as HTMLInputElement).value)}
+                placeholder="23A"
+                autoCapitalize="characters"
+                autoComplete="off"
+              />
+            </label>
+            <label className="flex items-center gap-3">
+              <span>Group</span>
+              <input
+                className="field w-32"
+                value={group}
+                onInput={(e) => setGroup((e.target as HTMLInputElement).value)}
+                placeholder="3"
+                autoCapitalize="characters"
+                autoComplete="off"
+              />
+            </label>
+            {saveButton}
+          </div>
         )}
         {problem && <p role="alert">{problem}</p>}
       </form>

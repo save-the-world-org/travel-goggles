@@ -270,6 +270,8 @@ export interface components {
              * @example https://example.com/schemas/Features.json
              */
             readonly $schema?: string;
+            /** @description The boarding view: the gate and flight, and the seat and group kept on the glasses, opened when boarding starts (BOARDING_VIEW, with TRIP_CARD). */
+            boardingView: boolean;
             /** @description The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP). */
             openMap: boolean;
             /** @description Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION). */

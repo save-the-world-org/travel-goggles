@@ -31,7 +31,9 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 - Back is `history.back()`. The host allows five history entries: push at most one per screen. The screens are
   airport, gate (with the starting point), directions, walking (behind `WALKING_VIEW`, pushed after directions on
   start, so Back reaches the map), trip (behind `TRIP_CARD`, reached from the gate step) and waiting (behind
-  `WAITING_VIEW`: pushed from any screen, but from walking it replaces the walking entry, so Back reaches the map).
+  `WAITING_VIEW`: pushed from any screen, but from walking it replaces the walking entry, so Back reaches the map) and
+  boarding (behind `BOARDING_VIEW`: opened by itself when boarding starts, pushed over any screen but replacing
+  walking or waiting, so Back reaches the map).
 - `<meta name="mrbd-web-app-capable" content="yes">` and `application-name` stay in `web/index.html`;
   `web/public/.well-known/meta-wearables-manifest.json` gives the glasses the name, icon and colour.
 - Keep the first load under 300 KB and 15 requests; `web/scripts/size-check.mjs` fails the build past them.
@@ -80,6 +82,11 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 - `BNE_DIRECTIONS`: Brisbane (`data/bne.json`, International and Domestic Terminals, joined only by an Airtrain leg
   between their landside stations; each terminal's gates are reached through its own security). Dropped by `served`
   while off, as DFW is; not in `GET /v1/features`. Retire by 2027-08-31, two weeks after it is on in production.
+- `BOARDING_VIEW` (on only with `TRIP_CARD`): optional Seat and Group fields on the trip card, kept with the trip in
+  the glasses' `localStorage` and never sent, and the boarding view (`src/BoardingView.tsx`): the gate and flight,
+  then the seat and group in large type, left out when not typed, the whole screen one Back button. `App` opens it by
+  itself once per saved departure when the glasses' clock reaches boarding (departure − 40 min). Retire by
+  2027-07-31, two weeks after it is on in production.
 
 ## Likes and dislikes
 
