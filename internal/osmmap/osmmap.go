@@ -36,6 +36,7 @@ const (
 	maxBody     = 8 << 20          // bytes of Overpass answer read
 	maxPoints   = 2000             // outline points sent, to keep the airport's answer under 60 KB
 	margin      = 300.0            // metres around the schematic an outline may start and still be kept
+	maxMoved    = 150.0            // metres a lined-up gate may sit from its schematic gate and still place it
 	earthRadius = 6371000.0
 )
 
@@ -45,6 +46,14 @@ type Map struct {
 	Gates    []airports.Point
 	// LatLon answers where a point of the schematic sits in the real world, by undoing the fit; nil when unknown.
 	LatLon func(p airports.Point) (lat, lon float64)
+	// Placed is where OpenStreetMap puts each schematic gate it holds, by node id, lined up like the outlines; a gate
+	// more than maxMoved from its schematic spot is left out. MetresPer is how many real metres one map metre is.
+	Placed    map[string]airports.Point
+	MetresPer float64
+	// Airport is the airport with its gates Placed and its lengths in real metres, which the route runs on
+	// (OPEN_MAP_ROUTE), or nil when fewer than minGates gates could be placed.
+	Airport *airports.Airport
+	dropped []string // the gates left out of Placed for sitting too far off, logged with the fetch
 }
 
 // Source fetches and caches airports' maps. It is safe for concurrent use.
@@ -91,6 +100,9 @@ func (s *Source) Get(ctx context.Context, a *airports.Airport) (*Map, error) {
 		s.log.Warn("open map: showing the schematic", "airport", a.Code, "error", err.Error())
 	} else {
 		s.log.Info("open map: fetched from OpenStreetMap", "airport", a.Code, "outlines", len(m.Outlines), "gates", len(m.Gates))
+		for _, g := range m.dropped {
+			s.log.Warn("open map: gate sits too far from the schematic's, not placing it", "airport", a.Code, "gate", g, "maxMetres", maxMoved)
+		}
 	}
 	s.cache[a.Code] = entry{m, err, s.now()}
 	return m, err
@@ -142,6 +154,7 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 	b := a.OSMBounds
 	lat0, lon0 := (b[0]+b[2])/2, (b[1]+b[3])/2
 	var src, dst []airports.Point
+	var matched []*airports.Node
 	seen := map[string]bool{}
 	for _, e := range els {
 		ref := strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(e.Tags["ref"]))
@@ -152,6 +165,7 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 		if g, _ := a.Gate(ref); g != nil {
 			src = append(src, project(e.Lat, e.Lon, lat0, lon0))
 			dst = append(dst, g.At)
+			matched = append(matched, g)
 		}
 	}
 	t, err := fit(src, dst)
@@ -201,8 +215,19 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 	if len(m.Outlines) == 0 {
 		return nil, errors.New("openstreetmap has no terminal outlines near the walkways")
 	}
-	for _, p := range src {
-		m.Gates = append(m.Gates, round(t.apply(p)))
+	m.Placed, m.MetresPer = map[string]airports.Point{}, 1/math.Hypot(t.c, t.s)
+	for i, p := range src {
+		q := t.apply(p)
+		m.Gates = append(m.Gates, round(q))
+		// A mis-tagged ref would drag its gate across the airport: such a gate is spaced like one OpenStreetMap lacks.
+		if math.Hypot(q[0]-dst[i][0], q[1]-dst[i][1]) > maxMoved {
+			m.dropped = append(m.dropped, matched[i].Name)
+			continue
+		}
+		m.Placed[matched[i].ID] = q
+	}
+	if len(m.Placed) >= minGates {
+		m.Airport = a.Placed(m.Placed, m.MetresPer)
 	}
 	return m, nil
 }

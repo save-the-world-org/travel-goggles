@@ -17,6 +17,8 @@ let tripCard = false
 // The OPEN_MAP flag, and whether the server could line up OpenStreetMap's outlines.
 let openMap = false
 let fromOSM = false
+// The OPEN_MAP_ROUTE flag: with the map lined up, the route runs through the gates where OpenStreetMap puts them.
+let openMapRoute = false
 // The WALKING_VIEW flag.
 let walkingView = false
 // The PHONE_LOCATION and START_FROM_HERE flags, and whether the paired phone is sharing a spot near a walkway.
@@ -47,7 +49,7 @@ function api(req: Request): Response {
   const paired = req.headers.get('X-Pairing-Token') === token
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard, openMap, walkingView, phoneLocation, startFromHere, turnByLocation, waitingView, boardingView, cabinOverview })
+      return json(200, { tripCard, openMap, openMapRoute, walkingView, phoneLocation, startFromHere, turnByLocation, waitingView, boardingView, cabinOverview })
     case '/v1/pairings':
       return json(201, { code: 'K7M3QX', token, expiresAt: '2026-12-30T12:15:00Z' })
     case '/v1/pairing/position':
@@ -101,7 +103,10 @@ function api(req: Request): Response {
         })
       }
       return json(200, {
-        from: east.name, to: b41.name, walkMetres: 199.4, walkFeet: 654.2, walkMinutes: 3, trainMinutes: 3, minutes: 6,
+        from: east.name, to: b41.name, walkMinutes: 3, trainMinutes: 3, minutes: 6,
+        ...(openMap && fromOSM && openMapRoute
+          ? { walkMetres: 230, walkFeet: 754.6, placement: 'openstreetmap' }
+          : { walkMetres: 199.4, walkFeet: 654.2, placement: 'schematic' }),
         legs: [
           { train: false, metres: 150.4, path: [[110, 0], [0, 35], [0, 70]], step: 'Walk 493 ft (150 m) to AeroTrain, Main Terminal station' },
           { train: true, metres: 573, rideMinutes: 3, path: [[0, 70], [-300, 640]], step: 'Take the AeroTrain to Concourse B (about 3 min)' },
@@ -210,6 +215,7 @@ describe('Open map', () => {
     cleanup()
     openMap = false
     fromOSM = false
+    openMapRoute = false
     vi.unstubAllGlobals()
   })
 
@@ -254,6 +260,28 @@ describe('Open map', () => {
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Back'])
     await userEvent.setup().click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByRole('heading', { name: 'Gate B41: from where?' })).toBeTruthy()
+  })
+
+  it('with OPEN_MAP_ROUTE on and the gates placed, shows the real distance and says it comes from OpenStreetMap', async () => {
+    openMap = true
+    fromOSM = true
+    openMapRoute = true
+    await toDirections()
+    expect(screen.getByText('755 ft (230 m)')).toBeTruthy()
+    expect(
+      screen.getByText('From Main Terminal security (East). Map, gates and distances from OpenStreetMap; times assume 1.3 m/s.'),
+    ).toBeTruthy()
+    expect(screen.queryByText(/schematic/)).toBeNull()
+    expect(screen.getByText('© OpenStreetMap contributors')).toBeTruthy()
+  })
+
+  it('with OPEN_MAP_ROUTE on but OpenStreetMap out of reach, keeps the schematic footnote and no credit', async () => {
+    openMap = true
+    openMapRoute = true
+    await toDirections()
+    expect(screen.getByText('654 ft (199 m)')).toBeTruthy()
+    expect(screen.getByText(footnote)).toBeTruthy()
+    expect(screen.queryByText('© OpenStreetMap contributors')).toBeNull()
   })
 })
 
@@ -1346,6 +1374,7 @@ describe('BNE', () => {
     cleanup()
     openMap = false
     fromOSM = false
+    openMapRoute = false
     vi.unstubAllGlobals()
   })
 

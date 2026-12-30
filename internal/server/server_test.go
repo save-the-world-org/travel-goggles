@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,18 +108,23 @@ func TestFeatures(t *testing.T) {
 	}
 }
 
-// fakeMap answers a map of n points without asking OpenStreetMap, or err.
+// fakeMap answers a map of n points without asking OpenStreetMap, or err. With placed, its gates sit there and the
+// map is 1.25 real metres to its metre.
 type fakeMap struct {
-	n   int
-	err error
+	n      int
+	err    error
+	placed map[string]airports.Point
 }
 
-func (f fakeMap) Get(context.Context, *airports.Airport) (*osmmap.Map, error) {
+func (f fakeMap) Get(_ context.Context, a *airports.Airport) (*osmmap.Map, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	// A metre east or north is a millionth of a degree from 38.95, -77.45.
 	m := &osmmap.Map{LatLon: func(p airports.Point) (float64, float64) { return 38.95 + p[1]/1e6, -77.45 + p[0]/1e6 }}
+	if f.placed != nil {
+		m.Placed, m.MetresPer, m.Airport = f.placed, 1.25, a.Placed(f.placed, 1.25)
+	}
 	// IAD has under 200 gates.
 	for i := range max(1, f.n/10) {
 		m.Gates = append(m.Gates, airports.Point{-1309 + float64(i), 1600})
@@ -217,6 +223,95 @@ func TestRouteTurnPositions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// With OPEN_MAP_ROUTE and OPEN_MAP on and the map lined up, the route runs through the gates where OpenStreetMap puts
+// them and measures them in real metres; otherwise it keeps today's schematic figures.
+func TestRoutePlacement(t *testing.T) {
+	b41 := airports.Point{-330, 650}
+	lined := fakeMap{n: 100, placed: map[string]airports.Point{"gate-b30": {-230, 640}, "gate-b41": b41, "gate-c5": {900, 1500}}}
+	both := Features{OpenMap: true, OpenMapRoute: true}
+	tests := []struct {
+		name   string
+		f      Features
+		maps   OpenMap
+		placed bool
+	}{
+		{"off", Features{OpenMap: true}, lined, false},
+		{"on without the open map", Features{OpenMapRoute: true}, lined, false},
+		{"on, map failing", both, fakeMap{err: errors.New("down")}, false},
+		{"on, too few gates placed", both, fakeMap{n: 100}, false},
+		{"on, map lined up", both, lined, true},
+		{"on with turn by location", Features{OpenMap: true, OpenMapRoute: true, TurnByLocation: true}, lined, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := handlerOpts(t, Options{Features: tt.f, OpenMap: tt.maps})
+			status, body := get(t, h, "/v1/airports/IAD/route?from=sec-east&to=gate-b41")
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+			var r struct {
+				WalkMetres float64 `json:"walkMetres"`
+				WalkFeet   float64 `json:"walkFeet"`
+				Placement  string  `json:"placement"`
+				Legs       []struct {
+					Train bool             `json:"train"`
+					Path  []airports.Point `json:"path"`
+				} `json:"legs"`
+				Turns []struct {
+					Feet     float64        `json:"feet"`
+					At       airports.Point `json:"at"`
+					Lat, Lon float64
+				} `json:"turns"`
+			}
+			if err := json.Unmarshal([]byte(body), &r); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("GET route: walkMetres %.3f, walkFeet %.3f, placement %s, %d legs, %d turns", r.WalkMetres, r.WalkFeet, r.Placement, len(r.Legs), len(r.Turns))
+			var walked, feet float64
+			for _, l := range r.Legs {
+				for i := 1; !l.Train && i < len(l.Path); i++ {
+					walked += math.Hypot(l.Path[i][0]-l.Path[i-1][0], l.Path[i][1]-l.Path[i-1][1])
+				}
+			}
+			for _, tn := range r.Turns {
+				feet += tn.Feet
+			}
+			last := r.Turns[len(r.Turns)-1]
+			_, ab := get(t, h, "/v1/airports/IAD")
+			if !tt.placed {
+				if r.Placement != "schematic" || math.Abs(r.WalkMetres-199.408) > 0.001 || math.Abs(r.WalkFeet-654.227) > 0.001 || len(r.Legs) != 3 || len(r.Turns) != 4 {
+					t.Fatalf("want today's schematic route (199.408 m, 654.227 ft, 3 legs, 4 turns), got %s", body)
+				}
+				if strings.Contains(ab, `"at":[-330,650]`) {
+					t.Fatalf("the airport answers B41 at its placed spot: %.300s", ab)
+				}
+				return
+			}
+			if r.Placement != "openstreetmap" || last.At != b41 {
+				t.Fatalf("placement %q, arrival at %v; want openstreetmap and the placed B41 %v", r.Placement, last.At, b41)
+			}
+			if math.Abs(r.WalkMetres-walked*1.25) > 1 || math.Abs(r.WalkMetres-199.408) < 1 {
+				t.Fatalf("walkMetres = %.1f, want the placed path's %.1f real metres, not the schematic's", r.WalkMetres, walked*1.25)
+			}
+			if math.Abs(feet-r.WalkFeet) > 1 {
+				t.Fatalf("turns add up to %.1f ft, route walks %.1f ft", feet, r.WalkFeet)
+			}
+			if !strings.Contains(ab, `"id":"gate-b41","name":"Gate B41","kind":"gate","area":"Concourse B","at":[-330,650]`) {
+				t.Fatalf("the airport does not answer B41 at its placed spot: %s", ab)
+			}
+			if tt.f.TurnByLocation {
+				// The fake map is a millionth of a degree to the metre, so 1 m is 1e-6.
+				if math.Abs(last.Lat-(38.95+b41[1]/1e6)) > 1e-6 || math.Abs(last.Lon-(-77.45+b41[0]/1e6)) > 1e-6 {
+					t.Fatalf("arrival at %v,%v, want where OpenStreetMap holds B41", last.Lat, last.Lon)
+				}
+			}
+		})
+	}
+	if _, body := get(t, handlerWith(t, both), "/v1/features"); !strings.Contains(body, `"openMapRoute":true`) {
+		t.Fatalf("with OPEN_MAP_ROUTE on, GET /v1/features = %s", body)
 	}
 }
 

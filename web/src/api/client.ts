@@ -42,6 +42,7 @@ export function useFeatures(): Features {
   return {
     tripCard: q.data?.tripCard === true,
     openMap: q.data?.openMap === true,
+    openMapRoute: q.data?.openMapRoute === true,
     walkingView: q.data?.walkingView === true,
     phoneLocation: q.data?.phoneLocation === true,
     startFromHere: q.data?.startFromHere === true,

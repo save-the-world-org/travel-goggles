@@ -68,6 +68,7 @@ type Route struct {
 	Minutes      int     `json:"minutes" doc:"About how long the route takes: walking time plus train time."`
 	Legs         []Leg   `json:"legs" doc:"The route's legs, in order."`
 	Turns        []Turn  `json:"turns" doc:"The route's turns, in order, each with the walk to it; the last is the arrival. The feet add up to walkFeet."`
+	Placement    string  `json:"placement" enum:"schematic,openstreetmap" doc:"Where the places the route runs through sit: on the hand-traced schematic, or where OpenStreetMap puts the gates, with distances in real metres (OPEN_MAP_ROUTE)."`
 }
 
 // MaxSnapMetres is how far from a walkway a position may be and still snap to it.
@@ -124,12 +125,13 @@ func nearest(p, u, v airports.Point) (float64, airports.Point) {
 type graph struct {
 	node  func(id string) *airports.Node
 	edges []airports.Edge
-	train string // the airport's train name, for the steps
+	train string  // the airport's train name, for the steps
+	scale float64 // real metres per map metre, the airport's MetresPer
 }
 
 func (g graph) length(e airports.Edge) float64 {
 	p, q := g.node(e.From).At, g.node(e.To).At
-	return math.Hypot(q[0]-p[0], q[1]-p[1])
+	return math.Hypot(q[0]-p[0], q[1]-p[1]) * g.scale
 }
 
 // Find answers the quickest route from node from to node to, by walking time plus train ride time.
@@ -138,7 +140,7 @@ func Find(a *airports.Airport, from, to string) (*Route, error) {
 	if src == nil || dst == nil {
 		return nil, fmt.Errorf("unknown place %q or %q", from, to)
 	}
-	return search(graph{a.Node, a.Edges, a.TrainName}, src, dst)
+	return search(graph{a.Node, a.Edges, a.TrainName, a.MetresPer()}, src, dst)
 }
 
 // FindFrom answers the quickest route from the snapped position s to node to. The start is a point named HereName
@@ -163,7 +165,7 @@ func FindFrom(a *airports.Airport, s Snapped, to string) (*Route, error) {
 		}
 		return a.Node(id)
 	}
-	return search(graph{node, edges, a.TrainName}, here, dst)
+	return search(graph{node, edges, a.TrainName, a.MetresPer()}, here, dst)
 }
 
 // search runs Dijkstra from src to dst over g and describes the route.
@@ -254,14 +256,15 @@ func describe(g graph, src, dst *airports.Node, edges []airports.Edge) *Route {
 	r.WalkFeet = r.WalkMetres * FeetPerMetre
 	r.WalkMinutes = int(math.Ceil(r.WalkMetres / WalkSpeed / 60))
 	r.Minutes = r.WalkMinutes + r.TrainMinutes
-	r.Turns = turns(r.Legs, dst.Name)
+	r.Turns = turns(r.Legs, dst.Name, g.scale)
 	return r
 }
 
-// turns reads the turns off the legs' paths. Points have X east and Y toward the concourses, so a positive cross
-// product of two headings is a left turn. Heading changes under turnDegrees add to the run, measured from the
-// heading the run started on; a corner shorter than minRunMetres that comes back to that heading is straight on.
-func turns(legs []Leg, dest string) []Turn {
+// turns reads the turns off the legs' paths, measuring each run in real metres at scale real metres per map metre.
+// Points have X east and Y toward the concourses, so a positive cross product of two headings is a left turn.
+// Heading changes under turnDegrees add to the run, measured from the heading the run started on; a corner shorter
+// than minRunMetres that comes back to that heading is straight on.
+func turns(legs []Leg, dest string, scale float64) []Turn {
 	out := []Turn{}
 	var run float64
 	var end airports.Point // the last point walked or ridden to
@@ -296,7 +299,7 @@ func turns(legs []Leg, dest string) []Turn {
 		}
 		var ref airports.Point
 		for i := 0; i < len(segs); i++ {
-			s, n := segs[i], math.Hypot(segs[i][0], segs[i][1])
+			s, n := segs[i], math.Hypot(segs[i][0], segs[i][1])*scale
 			if i == 0 {
 				ref, run = s, run+n
 				continue

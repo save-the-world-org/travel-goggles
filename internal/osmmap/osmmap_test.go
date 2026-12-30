@@ -124,9 +124,16 @@ func TestSimplify(t *testing.T) {
 // OpenStreetMap might hold them, so the fit has to undo it. gates names the gates it holds.
 func overpass(t *testing.T, a *airports.Airport, gates ...string) []byte {
 	t.Helper()
+	return overpassBent(t, a, 1, nil, gates...)
+}
+
+// overpassBent is overpass with the real airport scale times the schematic's size, and each gate in bend moved off
+// its schematic spot by that many schematic metres.
+func overpassBent(t *testing.T, a *airports.Airport, scale float64, bend map[string]airports.Point, gates ...string) []byte {
+	t.Helper()
 	b := a.OSMBounds
 	lat0, lon0 := (b[0]+b[2])/2, (b[1]+b[3])/2
-	turn := similarity{c: math.Cos(0.44), s: math.Sin(0.44), tx: 35, ty: -60}
+	turn := similarity{c: math.Cos(0.44) * scale, s: math.Sin(0.44) * scale, tx: 35, ty: -60}
 	geo := func(p airports.Point) map[string]float64 {
 		lat, lon := unproject(turn.apply(p), lat0, lon0)
 		return map[string]float64{"lat": lat, "lon": lon}
@@ -138,6 +145,7 @@ func overpass(t *testing.T, a *airports.Airport, gates ...string) []byte {
 		if g, _ := a.Gate(ref); g != nil {
 			at = g.At
 		}
+		at[0], at[1] = at[0]+bend[ref][0], at[1]+bend[ref][1]
 		ll := geo(at)
 		els = append(els, map[string]any{"type": "node", "lat": ll["lat"], "lon": ll["lon"], "tags": map[string]string{"aeroway": "gate", "ref": ref}})
 	}
@@ -253,6 +261,89 @@ func TestGet(t *testing.T) {
 			}
 		})
 	}
+}
+
+// getBent fetches IAD from an Overpass answering overpassBent, and answers the map and what was logged.
+func getBent(t *testing.T, a *airports.Airport, scale float64, bend map[string]airports.Point, gates ...string) (*Map, string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(overpassBent(t, a, scale, bend, gates...))
+	}))
+	defer srv.Close()
+	var logs bytes.Buffer
+	m, err := New(srv.URL, slog.New(slog.NewJSONHandler(&logs, nil))).Get(context.Background(), a)
+	if err != nil {
+		t.Fatalf("%v; logged %s", err, logs.String())
+	}
+	return m, logs.String()
+}
+
+// The map keeps each gate where OpenStreetMap puts it, lined up like the outlines, with the fit's scale in real
+// metres per map metre, and the airport placed on them.
+func TestGetPlaced(t *testing.T) {
+	a := iad(t)
+	exact := []string{"A6", "A20", "C10", "C20", "D5", "D20"}
+
+	t.Run("scaled 1.25", func(t *testing.T) {
+		m, _ := getBent(t, a, 1.25, nil, append(exact, "B41")...)
+		if math.Abs(m.MetresPer-1.25) > 1e-6 || len(m.Placed) != 7 || m.Airport == nil {
+			t.Fatalf("metres per map metre %v, %d placed, airport %v; want 1.25, 7 and one", m.MetresPer, len(m.Placed), m.Airport != nil)
+		}
+		for id, p := range m.Placed {
+			if !near(p, a.Node(id).At, 0.01) {
+				t.Errorf("%s placed at %v, want %v", id, p, a.Node(id).At)
+			}
+		}
+		if m.Airport.MetresPer() != m.MetresPer {
+			t.Errorf("placed airport is %v real metres per map metre, want %v", m.Airport.MetresPer(), m.MetresPer)
+		}
+	})
+
+	t.Run("concourse B bent", func(t *testing.T) {
+		bend := map[string]airports.Point{"B41": {0, 25}, "B50": {0, 40}, "B70": {0, 25}}
+		m, _ := getBent(t, a, 1.25, bend, append(exact, "B41", "B50", "B70")...)
+		b := a.OSMBounds
+		lat0, lon0 := (b[0]+b[2])/2, (b[1]+b[3])/2
+		turn := similarity{c: math.Cos(0.44) * 1.25, s: math.Sin(0.44) * 1.25, tx: 35, ty: -60}
+		for ref, d := range bend {
+			g, _ := a.Gate(ref)
+			want := airports.Point{g.At[0] + d[0], g.At[1] + d[1]}
+			got := m.Placed[g.ID]
+			t.Logf("%s placed at %v, bent schematic spot %v", ref, got, want)
+			// The fit takes up some of the bend, but the gate leaves the schematic's straight line at y = 600.
+			if got[1]-g.At[1] < 3 {
+				t.Errorf("%s placed at %v, want it off the schematic's line through %v", ref, got, g.At)
+			}
+			if m.Airport.Node(g.ID).At != got {
+				t.Errorf("placed airport has %s at %v, want %v", ref, m.Airport.Node(g.ID).At, got)
+			}
+			// Where the placed gate sits in the real world is where OpenStreetMap holds it.
+			lat, lon := m.LatLon(got)
+			if real := project(lat, lon, lat0, lon0); !near(real, turn.apply(want), 1) {
+				t.Errorf("%s at %v m in the real world, OpenStreetMap holds it at %v", ref, real, turn.apply(want))
+			}
+		}
+		if a.Node("gate-b41").At == m.Placed["gate-b41"] {
+			t.Errorf("the schematic's gate B41 moved")
+		}
+	})
+
+	t.Run("a gate 250 m off is not placed", func(t *testing.T) {
+		gates := []string{"A1", "A5", "A10", "A15", "A20", "A25", "A30", "A35", "C1", "C5", "C10", "C15", "C20", "C25", "D1", "D5", "D10", "D15", "D20", "D25", "B41", "B60"}
+		m, logs := getBent(t, a, 1, map[string]airports.Point{"B60": {0, 250}}, gates...)
+		if _, ok := m.Placed["gate-b60"]; ok || len(m.Placed) != len(gates)-1 || m.Airport == nil {
+			t.Fatalf("placed %d gates (B60 among them: %v), want all %d but B60", len(m.Placed), ok, len(gates)-1)
+		}
+		if n := strings.Count(logs, "too far"); n != 1 || !strings.Contains(logs, `"gate":"Gate B60"`) {
+			t.Fatalf("want one line naming Gate B60, logged: %s", logs)
+		}
+		// B60 is spaced between B41 and the row's end like a gate OpenStreetMap lacks.
+		b41, end, b60 := m.Placed["gate-b41"], a.Node("b-end").At, m.Airport.Node("gate-b60").At
+		f := 19.0 / 38
+		if want := (airports.Point{b41[0] + f*(end[0]-b41[0]), b41[1] + f*(end[1]-b41[1])}); !near(b60, want, 1e-9) {
+			t.Errorf("B60 at %v, want %v", b60, want)
+		}
+	})
 }
 
 // BNE's gates are plain numbers across two terminals 2 km apart: OpenStreetMap's refs match them, the box spans

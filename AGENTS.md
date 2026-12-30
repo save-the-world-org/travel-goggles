@@ -9,7 +9,7 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 - `internal/airports`: the airports' walking data (`data/*.json`, embedded), gate lookup and suggestions, and
   `ToMap`, which places a latitude and longitude on the schematic by the airport's estimated `anchor`.
 - `internal/osmmap`: the real outlines and gates from OpenStreetMap (Overpass), lined up with the schematic by
-  gate refs, simplified and cached in memory.
+  gate refs, simplified and cached in memory, with the airport placed on OpenStreetMap's gates for the route.
 - `internal/pairing`: the in-memory relay of a phone's position to the glasses it is paired with.
 - `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps;
   `Snap` moves a point onto the nearest walking edge (never the train, at most 100 m) and `FindFrom` routes from it.
@@ -92,6 +92,11 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   the left, rows 1 to the larger of 30 and the seat's row, 3-3 for A–F and 3-4-3 for G–K, the seat filled in `accent`
   and "Row 23 · Seat C" beneath. A seat it can't place (I, L–Z, row 0 or over 99) draws none. Retire by 2027-08-31,
   two weeks after it is on in production.
+- `OPEN_MAP_ROUTE` (on only with `OPEN_MAP`): once the map lines up, the route runs on `osmmap.Map.Airport`, the
+  airport `Placed` with its gates where OpenStreetMap puts them (unplaced row gates spaced by number; one over 150 m
+  from its schematic spot dropped with a log line) and its lengths and turns in real metres (`MetresPer`, the fit's
+  scale). The route answers `placement`, which the directions footnote reads. Checkpoints, stations and hubs keep
+  their schematic spots. Retire by 2027-09-30, two weeks after it is on in production.
 
 ## Likes and dislikes
 

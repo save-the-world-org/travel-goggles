@@ -76,6 +76,9 @@ func TestEveryRouteAddsUp(t *testing.T) {
 	for code, a := range all {
 		t.Run(code, func(t *testing.T) { everyRouteAddsUp(t, a) })
 	}
+	// Placed by OpenStreetMap, every gate stays routable and the figures add up in real metres.
+	placed := all["IAD"].Placed(map[string]airports.Point{"gate-b30": {-230, 640}, "gate-b41": {-330, 650}, "gate-c5": {900, 1500}}, 1.25)
+	t.Run("IAD placed", func(t *testing.T) { everyRouteAddsUp(t, placed) })
 }
 
 func everyRouteAddsUp(t *testing.T, a *airports.Airport) {
@@ -94,7 +97,7 @@ func everyRouteAddsUp(t *testing.T, a *airports.Airport) {
 				if l.Train {
 					ride += l.RideMinutes
 				} else {
-					walked += pathLength(l.Path)
+					walked += pathLength(l.Path) * a.MetresPer()
 				}
 			}
 			if math.Abs(r.WalkMetres-walked) > 0.01*walked+1e-9 {
@@ -212,6 +215,55 @@ func TestFindFromMeasuresFromTheSnappedPoint(t *testing.T) {
 	}
 }
 
+// On the schematic the route to B41 keeps today's figures; on an airport Placed by OpenStreetMap, where Concourse
+// B's gates sit off the schematic's line and the map is 1.25 real metres to its metre, the walk runs through the
+// moved gates and measures their path in real metres.
+func TestB41Placed(t *testing.T) {
+	a := iad(t)
+	r, err := Find(a, "sec-east", "gate-b41")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("schematic: %.3f m, %.3f ft, %d legs, %d turns", r.WalkMetres, r.WalkFeet, len(r.Legs), len(r.Turns))
+	if math.Abs(r.WalkMetres-199.408) > 0.001 || math.Abs(r.WalkFeet-654.227) > 0.001 || len(r.Legs) != 3 || len(r.Turns) != 4 {
+		t.Fatalf("schematic route = %.3f m, %.3f ft, %d legs, %d turns; want 199.408 m, 654.227 ft, 3 legs, 4 turns", r.WalkMetres, r.WalkFeet, len(r.Legs), len(r.Turns))
+	}
+
+	b30, b41 := airports.Point{-230, 640}, airports.Point{-330, 650}
+	p := a.Placed(map[string]airports.Point{"gate-b30": b30, "gate-b41": b41}, 1.25)
+	pr, err := Find(p, "sec-east", "gate-b41")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walked float64
+	through := map[airports.Point]bool{}
+	for _, l := range pr.Legs {
+		if !l.Train {
+			walked += pathLength(l.Path) * 1.25
+			for _, q := range l.Path {
+				through[q] = true
+			}
+		}
+	}
+	var feet float64
+	for _, tn := range pr.Turns {
+		feet += tn.Feet
+	}
+	t.Logf("placed: %.3f m, %.3f ft, %d legs, %d turns, turns add up to %.3f ft", pr.WalkMetres, pr.WalkFeet, len(pr.Legs), len(pr.Turns), feet)
+	if !through[b41] || through[a.Node("gate-b41").At] {
+		t.Errorf("the walk does not pass through the placed gate B41 %v: %+v", b41, pr.Legs)
+	}
+	if math.Abs(pr.WalkMetres-walked) > 1 || math.Abs(pr.WalkMetres-r.WalkMetres) < 1 {
+		t.Errorf("walkMetres = %.1f, want the placed path's %.1f real metres, not the schematic's %.1f", pr.WalkMetres, walked, r.WalkMetres)
+	}
+	if math.Abs(feet-pr.WalkFeet) > 1 {
+		t.Errorf("turns add up to %.1f ft, route walks %.1f ft", feet, pr.WalkFeet)
+	}
+	if last := pr.Turns[len(pr.Turns)-1]; last.At != b41 {
+		t.Errorf("arrival at %v, want the placed B41 at %v", last.At, b41)
+	}
+}
+
 func TestB41FromEastSecurity(t *testing.T) {
 	r, err := Find(iad(t), "sec-east", "gate-b41")
 	if err != nil {
@@ -250,7 +302,7 @@ func TestTurns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := turns(tt.legs, "Gate B41")
+			got := turns(tt.legs, "Gate B41", 1)
 			if len(got) != len(tt.want) {
 				t.Fatalf("turns = %+v, want %+v", got, tt.want)
 			}
@@ -293,7 +345,7 @@ func TestTurnsAt(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := turns(tt.legs, "Gate B41")
+			got := turns(tt.legs, "Gate B41", 1)
 			if len(got) != len(tt.want) {
 				t.Fatalf("turns = %+v, want %d", got, len(tt.want))
 			}

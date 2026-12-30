@@ -49,6 +49,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `WALKING_VIEW` | `false` | Release flag: open the walking view on start, showing only the next turn and the feet to it, with the flight (from the trip card) and gate dim beneath; a press moves on, Back or Map returns to the map. Retire by 2027-05-31. |
 | `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
 | `TURN_BY_LOCATION` | `false` | Release flag: with a position shared (`PHONE_LOCATION`) accurate to 50 m, the walking view counts the feet down to the next turn and moves on by itself within 15 m of it or once past it; Next still works. Each route turn gets its real-world latitude and longitude for this, only when `OPEN_MAP` is on and the map lines up; otherwise the view stays on taps. The position is compared on the glasses only. Retire by 2027-06-30. |
+| `OPEN_MAP_ROUTE` | `false` | Release flag, on only with `OPEN_MAP`: once the real map lines up, the route runs through the gates where OpenStreetMap puts them (a gate it lacks spaced between its placed neighbours by number; one over 150 m from its schematic spot not used, logged), with the distance and turns in real metres and the footnote "Map, gates and distances from OpenStreetMap". The schematic's route when the map can't be had. Retire by 2027-09-30. |
 | `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API the real map is fetched from, while `OPEN_MAP` is on. |
 | `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
 | `DFW_DIRECTIONS` | `false` | Release flag: serve Dallas/Fort Worth (DFW) with its Skylink legs; while off, DFW is not listed and `GET /v1/airports/DFW` answers 404. Retire by 2027-07-31. |
@@ -77,4 +78,6 @@ terminals are joined only by the Airtrain, never by a walk.
 A file with train edges must name its train, or loading fails. Its `location` is the airport's published reference point, used only to sort
 airports by distance; every airport file must carry one, or loading fails. Nothing a traveler types is stored. With
 `OPEN_MAP` on, the map's outlines come from OpenStreetMap (© OpenStreetMap contributors, ODbL), fetched by the
-server, kept in memory for a day and never written to disk; the route still follows the schematic's walkways.
+server, kept in memory for a day and never written to disk; the route still follows the schematic's walkways. With
+`OPEN_MAP_ROUTE` on too and the map lined up, the route runs through the gates where OpenStreetMap puts them and its
+distance and turns are in real metres; the gate rows in the files stay the fallback and the source of gate numbers.

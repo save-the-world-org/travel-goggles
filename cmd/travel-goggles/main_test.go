@@ -374,6 +374,37 @@ func TestFeaturesCabinOverview(t *testing.T) {
 	}
 }
 
+func TestFeaturesOpenMapRoute(t *testing.T) {
+	tests := []struct {
+		route, openMap string
+		want           bool
+	}{
+		{"", "", false},
+		{"true", "", false},
+		{"", "true", false},
+		{"nonsense", "true", false},
+		{"false", "true", false},
+		{"true", "true", true},
+		{"1", "1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.route+"/"+tt.openMap, func(t *testing.T) {
+			got := features(func(k string) string {
+				switch k {
+				case "OPEN_MAP_ROUTE":
+					return tt.route
+				case "OPEN_MAP":
+					return tt.openMap
+				}
+				return ""
+			})
+			if got.OpenMapRoute != tt.want || got.TurnByLocation || got.WalkingView {
+				t.Fatalf("OPEN_MAP_ROUTE=%q OPEN_MAP=%q: features = %+v, want OpenMapRoute %v", tt.route, tt.openMap, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

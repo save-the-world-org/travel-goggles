@@ -30,6 +30,10 @@ an OpenStreetMap import baked into the binary, but no build environment so far c
 
 ## Later
 
-The route still follows the schematic's walkways: it is lined up with the real map, not traced on it. An import
+Behind `OPEN_MAP_ROUTE` (with `OPEN_MAP`), the route now runs through the gates where OpenStreetMap puts them, lined
+up like the outlines, and measures its distance and turns in real metres by the fit's scale; a gate OpenStreetMap
+lacks is spaced between its row's placed neighbours by number, and one more than 150 m from its schematic spot is not
+used. Checkpoints, stations and the hubs between them keep their schematic spots, and the legs are still straight
+lines between places, not OpenStreetMap's indoor corridors. An import
 subcommand that bakes a snapshot into the binary, as decision 1 planned, can replace the fetch once a build can reach
 OpenStreetMap.
