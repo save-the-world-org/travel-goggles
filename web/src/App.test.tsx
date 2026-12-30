@@ -1202,6 +1202,22 @@ describe('Boarding view', () => {
     expect(screen.queryByText('Group')).toBeNull()
   })
 
+  it('on a reload at the boarding view, stays there and adds no history entry', async () => {
+    vi.setSystemTime(new Date(2026, 11, 29, 12, 45))
+    saveTrip({ departure: '13:10', code: '', flight: 'UA 924', seat: '23A', group: '3' })
+    history.replaceState({ screen: 'boarding' }, '')
+    const push = vi.spyOn(history, 'pushState')
+    const replace = vi.spyOn(history, 'replaceState')
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Boarding' })).toBeTruthy()
+    await minutes(1)
+    expect(lines()).toEqual(['Gate —', 'UA 924', 'Seat23A', 'Group3'])
+    expect(push).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    push.mockRestore()
+    replace.mockRestore()
+  })
+
   it('opens nothing for a departure already gone', async () => {
     vi.setSystemTime(new Date(2026, 11, 29, 13, 15))
     saveTrip({ departure: '13:10', code: '', flight: 'UA 924' })
