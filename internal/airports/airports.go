@@ -35,7 +35,7 @@ type Node struct {
 	At   Point  `json:"at"`
 }
 
-// Edge joins two nodes. A train edge is an AeroTrain leg with its ride time; any other edge is walked.
+// Edge joins two nodes. A train edge is a leg on the airport's train with its ride time; any other edge is walked.
 type Edge struct {
 	From        string `json:"from"`
 	To          string `json:"to"`
@@ -104,11 +104,14 @@ type Airport struct {
 	City string `json:"city"`
 	// Location is the airport's published reference point, which sorts airports by distance; LocationSource says
 	// where it comes from.
-	Location       LatLon    `json:"location"`
-	LocationSource string    `json:"locationSource"`
-	Source         string    `json:"source"`
-	TrainSource    string    `json:"trainSource"`
-	Outlines       []Outline `json:"outlines"`
+	Location       LatLon `json:"location"`
+	LocationSource string `json:"locationSource"`
+	Source         string `json:"source"`
+	// TrainName is what the airport's train between terminals is called, such as AeroTrain; a file with train
+	// edges needs one.
+	TrainName   string    `json:"trainName,omitempty"`
+	TrainSource string    `json:"trainSource"`
+	Outlines    []Outline `json:"outlines"`
 	// OSMBounds is the box (south, west, north, east, in degrees) the terminals and gates are fetched from in
 	// OpenStreetMap, or nil where the airport has none.
 	OSMBounds *[4]float64 `json:"osmBounds,omitempty"`
@@ -296,6 +299,9 @@ func parse(b []byte) (*Airport, error) {
 		}
 		if e.Train && e.RideMinutes <= 0 {
 			return nil, fmt.Errorf("train edge %s-%s has no ride time", e.From, e.To)
+		}
+		if e.Train && a.TrainName == "" {
+			return nil, fmt.Errorf("airport %s has train edges but no trainName", a.Code)
 		}
 	}
 	return &a, nil

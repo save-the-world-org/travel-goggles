@@ -22,7 +22,7 @@ var ErrNoRoute = errors.New("no route between the places")
 
 // Leg is a run of the route walked, or ridden on one train.
 type Leg struct {
-	Train       bool             `json:"train" doc:"True for an AeroTrain ride, false for a walk."`
+	Train       bool             `json:"train" doc:"True for a ride on the airport's train, false for a walk."`
 	Metres      float64          `json:"metres" doc:"Length of the leg, in metres."`
 	RideMinutes int              `json:"rideMinutes,omitempty" doc:"For a train leg, the ride time the data gives, wait included."`
 	Path        []airports.Point `json:"path" doc:"The leg's line, in metres from the airport's centre point."`
@@ -47,7 +47,7 @@ const (
 
 // Turn is the next thing to do on the route and how far to walk to it.
 type Turn struct {
-	Direction   string  `json:"direction" enum:"left,right,straight,train,arrive" doc:"What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive."`
+	Direction   string  `json:"direction" enum:"left,right,straight,train,arrive" doc:"What to do at the turn: turn left or right, go straight on through a jog, board the airport's train, or arrive."`
 	Metres      float64 `json:"metres" doc:"Distance to walk to the turn from the one before, in metres."`
 	Feet        float64 `json:"feet" doc:"Distance to walk to the turn from the one before, in feet."`
 	RideMinutes int     `json:"rideMinutes,omitempty" doc:"For a train turn, the ride time the data gives, wait included."`
@@ -61,7 +61,7 @@ type Route struct {
 	WalkMetres   float64 `json:"walkMetres" doc:"Distance walked, in metres: the length of the walking legs."`
 	WalkFeet     float64 `json:"walkFeet" doc:"Distance walked, in feet."`
 	WalkMinutes  int     `json:"walkMinutes" doc:"Walking time at 1.3 m/s, rounded up to the next minute."`
-	TrainMinutes int     `json:"trainMinutes" doc:"AeroTrain ride time of all the train legs."`
+	TrainMinutes int     `json:"trainMinutes" doc:"Ride time on the airport's train of all the train legs."`
 	Minutes      int     `json:"minutes" doc:"About how long the route takes: walking time plus train time."`
 	Legs         []Leg   `json:"legs" doc:"The route's legs, in order."`
 	Turns        []Turn  `json:"turns" doc:"The route's turns, in order, each with the walk to it; the last is the arrival. The feet add up to walkFeet."`
@@ -121,6 +121,7 @@ func nearest(p, u, v airports.Point) (float64, airports.Point) {
 type graph struct {
 	node  func(id string) *airports.Node
 	edges []airports.Edge
+	train string // the airport's train name, for the steps
 }
 
 func (g graph) length(e airports.Edge) float64 {
@@ -134,7 +135,7 @@ func Find(a *airports.Airport, from, to string) (*Route, error) {
 	if src == nil || dst == nil {
 		return nil, fmt.Errorf("unknown place %q or %q", from, to)
 	}
-	return search(graph{a.Node, a.Edges}, src, dst)
+	return search(graph{a.Node, a.Edges, a.TrainName}, src, dst)
 }
 
 // FindFrom answers the quickest route from the snapped position s to node to. The start is a point named HereName
@@ -159,7 +160,7 @@ func FindFrom(a *airports.Airport, s Snapped, to string) (*Route, error) {
 		}
 		return a.Node(id)
 	}
-	return search(graph{node, edges}, here, dst)
+	return search(graph{node, edges, a.TrainName}, here, dst)
 }
 
 // search runs Dijkstra from src to dst over g and describes the route.
@@ -228,7 +229,7 @@ func describe(g graph, src, dst *airports.Node, edges []airports.Edge) *Route {
 		end := g.node(edges[j-1].To)
 		leg.area = end.Area
 		if leg.Train {
-			leg.Step = fmt.Sprintf("Take the AeroTrain to %s (about %d min)", end.Area, leg.RideMinutes)
+			leg.Step = fmt.Sprintf("Take the %s to %s (about %d min)", g.train, end.Area, leg.RideMinutes)
 			r.TrainMinutes += leg.RideMinutes
 		} else {
 			var b strings.Builder
