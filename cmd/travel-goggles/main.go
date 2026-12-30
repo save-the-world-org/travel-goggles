@@ -104,17 +104,25 @@ func run(args []string, log *slog.Logger) error {
 // features reads the release flags, each off unless its variable parses as true. They are read here and nowhere
 // else.
 //
-//	TRIP_CARD     the trip card on the glasses; retire by 2027-03-31, two weeks after it is on in production
-//	OPEN_MAP      the real airport map from OpenStreetMap; retire by 2027-04-30, two weeks after it is on in production
-//	WALKING_VIEW      the walking view with the next turn; retire by 2027-05-31, two weeks after it is on in production
-//	TURN_BY_LOCATION  the turns' real-world positions, for the walking view to follow the shared location by; needs
-//	                  OPEN_MAP; retire by 2027-06-30, two weeks after it is on in production
+//	TRIP_CARD       the trip card on the glasses; retire by 2027-03-31, two weeks after it is on in production
+//	OPEN_MAP        the real airport map from OpenStreetMap; retire by 2027-04-30, two weeks after it is on in
+//	                production
+//	WALKING_VIEW    the walking view with the next turn; retire by 2027-05-31, two weeks after it is on in
+//	                production
+//	PHONE_LOCATION  sharing the phone's location with the glasses; retire by 2027-04-30, two weeks after it is on in
+//	                production
+//	TURN_BY_LOCATION  the walking view following the shared location from turn to turn; needs OPEN_MAP and
+//	                  PHONE_LOCATION; retire by 2027-06-30, two weeks after it is on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
 		return err == nil && v
 	}
 	return server.Features{
-		TripCard: on("TRIP_CARD"), OpenMap: on("OPEN_MAP"), WalkingView: on("WALKING_VIEW"), TurnByLocation: on("TURN_BY_LOCATION"),
+		TripCard:       on("TRIP_CARD"),
+		OpenMap:        on("OPEN_MAP"),
+		WalkingView:    on("WALKING_VIEW"),
+		PhoneLocation:  on("PHONE_LOCATION"),
+		TurnByLocation: on("TURN_BY_LOCATION"),
 	}
 }

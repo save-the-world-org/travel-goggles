@@ -7,6 +7,8 @@ export type Place = components['schemas']['Place']
 export type AirportDetail = components['schemas']['AirportDetail']
 export type Route = components['schemas']['Route']
 export type GateNotFound = components['schemas']['GateNotFound']
+export type NewPairing = components['schemas']['NewPairing']
+export type SharedPosition = components['schemas']['SharedPosition']
 
 // fetch is looked up on each call, so tests can stub it.
 export function newClient(fetchFn: typeof fetch = (input, init) => fetch(input, init)) {
@@ -41,6 +43,7 @@ export function useFeatures(): Features {
     tripCard: q.data?.tripCard === true,
     openMap: q.data?.openMap === true,
     walkingView: q.data?.walkingView === true,
+    phoneLocation: q.data?.phoneLocation === true,
     turnByLocation: q.data?.turnByLocation === true,
   }
 }

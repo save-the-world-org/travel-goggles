@@ -19,13 +19,27 @@ let openMap = false
 let fromOSM = false
 // The WALKING_VIEW flag.
 let walkingView = false
+// The PHONE_LOCATION and TURN_BY_LOCATION flags, and the position the phone shares, if any.
+let phoneLocation = false
+let turnByLocation = false
+let shared: { lat: number; lon: number; accuracy: number } | null = null
+
+// The turns' real-world positions with TURN_BY_LOCATION on: due north of one another, a thousandth of a degree of
+// latitude being about 111 m.
+const turnAt = [38.95, 38.951, 38.956, 38.9564].map((lat) => ({ lat, lon: -77.45 }))
+// north is a fix m metres north of the first turn.
+const north = (m: number, accuracy = 10) => ({ lat: 38.95 + m / 111195, lon: -77.45, accuracy })
 
 // A stand-in for the API, answering as the Go service does.
 function api(req: Request): Response {
   const url = new URL(req.url)
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard, openMap, walkingView })
+      return json(200, { tripCard, openMap, walkingView, phoneLocation, turnByLocation })
+    case '/v1/pairings':
+      return json(201, { code: 'K7M3QX', token: 'glasses-only', expiresAt: '2026-12-30T09:15:00Z' })
+    case '/v1/pairing/position':
+      return shared ? json(200, { ...shared, at: '2026-12-30T09:00:00Z' }) : json(404, { status: 404, detail: 'not sharing' })
     case '/v1/airports':
       return json(200, { items: [{ code: 'IAD', name: 'Washington Dulles International', city: 'Dulles, Virginia' }] })
     case '/v1/airports/IAD':
@@ -59,14 +73,17 @@ function api(req: Request): Response {
           { direction: 'train', metres: 35, feet: 114.8, rideMinutes: 3, step: 'Train to Concourse B, about 3 min' },
           { direction: 'left', metres: 40, feet: 131.2, step: 'Turn left' },
           { direction: 'arrive', metres: 9, feet: 29.5, step: 'Gate B41' },
-        ],
+        ].map((t, i) => (turnByLocation ? { ...t, ...turnAt[i] } : t)),
       })
   }
   return json(404, { status: 404, detail: 'not found' })
 }
 
+// queries is the rendered app's cache, so a test can run the next position poll at once instead of in 5 s.
+let queries: QueryClient
+
 function renderApp() {
-  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queries}>
       <ClientContext.Provider value={newClient()}>
@@ -303,6 +320,125 @@ describe('Walking view', () => {
     expect(screen.getByTestId('turn').textContent).toBe('—')
     expect(screen.getByTestId('turn-feet').textContent).toBe('—')
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
+  })
+})
+
+describe('Walking by location', () => {
+  beforeEach(() => {
+    history.replaceState(null, '')
+    clearTrip()
+    walkingView = phoneLocation = turnByLocation = true
+    shared = null
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => api(input)))
+  })
+  afterEach(() => {
+    cleanup()
+    walkingView = phoneLocation = turnByLocation = false
+    shared = null
+    vi.unstubAllGlobals()
+  })
+
+  // start pairs the phone on the airport step, then picks IAD, B41 and East security.
+  async function start(user: ReturnType<typeof userEvent.setup>) {
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: "Use my phone's location" }))
+    await screen.findByRole('region', { name: 'Phone location' })
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await user.click(await screen.findByRole('button', { name: east.name }))
+  }
+
+  // send is the phone sending a position and the glasses' next poll, run at once.
+  async function send(fix: typeof shared) {
+    shared = fix
+    await queries.refetchQueries({ queryKey: ['phone-position'] })
+  }
+
+  const turnShown = async (word: string, ft: string) => {
+    await waitFor(() => {
+      expect(screen.getByTestId('turn').textContent).toBe(word)
+      expect(screen.getByTestId('turn-feet').textContent).toBe(ft)
+    })
+  }
+  const nextFocused = () => waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' })))
+
+  it('counts the feet down as the traveler walks and moves on by itself at each turn, never back', async () => {
+    const user = userEvent.setup()
+    shared = north(-100)
+    await start(user)
+    await turnShown('Right', '328 ft')
+    await nextFocused()
+    const entries = history.length
+
+    await send(north(-50))
+    await turnShown('Right', '164 ft')
+    // Within 15 m of the turn: on to the train, the feet now to the station.
+    await send(north(-10))
+    await turnShown('Train to Concourse B, about 3 min', '398 ft')
+    await nextFocused()
+    // A fix back behind the turn moves nothing back.
+    await send(north(-100))
+    await turnShown('Train to Concourse B, about 3 min', '693 ft')
+    // Past the station and the left turn, at the gate: the gate shows, with Map focused and no Next.
+    await send(north(711.6))
+    await turnShown('Gate B41', '0 ft')
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Map' })))
+    expect(history.length).toBe(entries)
+
+    // The position is never in an address; the token only in its header.
+    const urls = vi.mocked(fetch).mock.calls.map(([req]) => (req as Request).url)
+    expect(urls.some((u) => u.includes('38.9') || u.includes('77.4') || u.includes('glasses-only'))).toBe(false)
+  })
+
+  it('Map and Walk return at the turn reached by location', async () => {
+    const user = userEvent.setup()
+    shared = north(-10)
+    await start(user)
+    await turnShown('Train to Concourse B, about 3 min', '398 ft')
+    await user.click(screen.getByRole('button', { name: 'Map' }))
+    expect(await screen.findByRole('heading', { name: 'To Gate B41' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Walk' }))
+    await turnShown('Train to Concourse B, about 3 min', '398 ft')
+  })
+
+  it.each([
+    ['no position is shared', null],
+    ['the position is less accurate than 50 m', north(-10, 80)],
+  ])('when %s, shows the route feet and moves on only by Next', async (_, fix) => {
+    const user = userEvent.setup()
+    shared = fix
+    await start(user)
+    await turnShown('Right', '379 ft')
+    await nextFocused()
+    await send(fix)
+    await turnShown('Right', '379 ft')
+    await user.keyboard('{Enter}')
+    await turnShown('Train to Concourse B, about 3 min', '115 ft')
+  })
+
+  it('Next still moves on with a position shared, and the countdown carries on from the turn chosen', async () => {
+    const user = userEvent.setup()
+    shared = north(-100)
+    await start(user)
+    await turnShown('Right', '328 ft')
+    await nextFocused()
+    await user.keyboard('{Enter}')
+    await turnShown('Train to Concourse B, about 3 min', '693 ft')
+    await send(north(50))
+    await turnShown('Train to Concourse B, about 3 min', '201 ft')
+  })
+
+  it('with TURN_BY_LOCATION off, a shared position changes nothing', async () => {
+    turnByLocation = false
+    const user = userEvent.setup()
+    shared = north(-10)
+    await start(user)
+    await turnShown('Right', '379 ft')
+    await send(north(-5))
+    await turnShown('Right', '379 ft')
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await turnShown('Train to Concourse B, about 3 min', '115 ft')
   })
 })
 

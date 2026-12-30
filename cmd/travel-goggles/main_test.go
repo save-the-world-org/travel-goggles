@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/save-the-world-org/travel-goggles/internal/server"
 )
 
 func TestFeatures(t *testing.T) {
@@ -30,6 +32,23 @@ func TestFeatures(t *testing.T) {
 				t.Fatalf("TRIP_CARD=%q: TripCard = %v, want %v", tt.tripCard, got.TripCard, tt.want)
 			}
 		})
+	}
+}
+
+func TestFeaturesPhoneLocation(t *testing.T) {
+	tests := []struct {
+		env  map[string]string
+		want server.Features
+	}{
+		{map[string]string{}, server.Features{}},
+		{map[string]string{"PHONE_LOCATION": "false"}, server.Features{}},
+		{map[string]string{"PHONE_LOCATION": "true"}, server.Features{PhoneLocation: true}},
+		{map[string]string{"PHONE_LOCATION": "1", "TRIP_CARD": "true"}, server.Features{PhoneLocation: true, TripCard: true}},
+	}
+	for _, tt := range tests {
+		if got := features(func(k string) string { return tt.env[k] }); got != tt.want {
+			t.Errorf("features(%v) = %+v, want %+v", tt.env, got, tt.want)
+		}
 	}
 }
 
@@ -104,7 +123,7 @@ func TestFeaturesTurnByLocation(t *testing.T) {
 				}
 				return ""
 			})
-			if got.TurnByLocation != tt.want || got.TripCard || got.OpenMap || got.WalkingView {
+			if got.TurnByLocation != tt.want || got.TripCard || got.OpenMap || got.WalkingView || got.PhoneLocation {
 				t.Fatalf("TURN_BY_LOCATION=%q: features = %+v, want TurnByLocation %v and nothing else", tt.turnByLocation, got, tt.want)
 			}
 		})
