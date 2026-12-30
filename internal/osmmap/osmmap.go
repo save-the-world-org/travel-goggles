@@ -43,6 +43,8 @@ const (
 type Map struct {
 	Outlines []airports.Outline
 	Gates    []airports.Point
+	// LatLon answers where a point of the schematic sits in the real world, by undoing the fit; nil when unknown.
+	LatLon func(p airports.Point) (lat, lon float64)
 }
 
 // Source fetches and caches airports' maps. It is safe for concurrent use.
@@ -165,7 +167,7 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 		return p[0] > minX-margin && p[0] < maxX+margin && p[1] > minY-margin && p[1] < maxY+margin
 	}
 
-	m := &Map{}
+	m := &Map{LatLon: func(p airports.Point) (float64, float64) { return unproject(t.invert(p), lat0, lon0) }}
 	total := 0
 	for _, e := range els {
 		if e.Type != "way" || len(e.Geometry) < 4 {
@@ -222,6 +224,12 @@ type similarity struct{ c, s, tx, ty float64 }
 
 func (t similarity) apply(p airports.Point) airports.Point {
 	return airports.Point{t.c*p[0] - t.s*p[1] + t.tx, t.s*p[0] + t.c*p[1] + t.ty}
+}
+
+// invert is apply's inverse; fit never answers a zero scale.
+func (t similarity) invert(p airports.Point) airports.Point {
+	x, y, k := p[0]-t.tx, p[1]-t.ty, t.c*t.c+t.s*t.s
+	return airports.Point{(t.c*x + t.s*y) / k, (t.c*y - t.s*x) / k}
 }
 
 // fit answers the rotation, scale and offset taking src closest to dst (least squares). It fails with fewer than

@@ -198,6 +198,8 @@ export interface components {
             openMap: boolean;
             /** @description The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD). */
             tripCard: boolean;
+            /** @description The walking view counts down to and moves on at each turn by the shared location; the route's turns carry lat and lon (TURN_BY_LOCATION). */
+            turnByLocation: boolean;
             /** @description The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW). */
             walkingView: boolean;
         };
@@ -333,6 +335,8 @@ export interface components {
             walkMinutes: number;
         };
         Turn: {
+            /** @description Where the turn happens, in metres from the airport's centre point: the corner, the station the train leaves from, or the gate. */
+            at: number[] | null;
             /**
              * @description What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive.
              * @enum {string}
@@ -343,6 +347,16 @@ export interface components {
              * @description Distance to walk to the turn from the one before, in feet.
              */
             feet: number;
+            /**
+             * Format: double
+             * @description Where the turn happens in the real world, when the map is lined up with it (TURN_BY_LOCATION).
+             */
+            lat?: number;
+            /**
+             * Format: double
+             * @description Where the turn happens in the real world, when the map is lined up with it (TURN_BY_LOCATION).
+             */
+            lon?: number;
             /**
              * Format: double
              * @description Distance to walk to the turn from the one before, in metres.

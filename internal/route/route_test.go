@@ -167,6 +167,46 @@ func TestTurns(t *testing.T) {
 	}
 }
 
+// Each turn is placed where it happens: the corner, the station the train leaves from, or the gate.
+func TestTurnsAt(t *testing.T) {
+	walk := func(p ...airports.Point) Leg { return Leg{Path: p, Metres: pathLength(p)} }
+	train := Leg{Train: true, RideMinutes: 3, area: "Concourse B", Path: []airports.Point{{0, 70}, {-300, 640}}}
+	tests := []struct {
+		name string
+		legs []Leg
+		want []airports.Point
+	}{
+		{"straight run", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 50}, airports.Point{0, 100})}, []airports.Point{{0, 100}}},
+		{"left at the corner", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 40}, airports.Point{-30, 40})}, []airports.Point{{0, 40}, {-30, 40}}},
+		{"jog at its first corner", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 40}, airports.Point{5, 40}, airports.Point{5, 80})}, []airports.Point{{0, 40}, {5, 80}}},
+		{"repeated point skipped", []Leg{walk(airports.Point{0, 0}, airports.Point{0, 40}, airports.Point{0, 40}, airports.Point{30, 40})}, []airports.Point{{0, 40}, {30, 40}}},
+		{"train at its station", []Leg{walk(airports.Point{0, 35}, airports.Point{0, 70}), train, walk(airports.Point{-300, 640}, airports.Point{-300, 600}, airports.Point{-400, 600})},
+			[]airports.Point{{0, 70}, {-300, 600}, {-400, 600}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := turns(tt.legs, "Gate B41")
+			if len(got) != len(tt.want) {
+				t.Fatalf("turns = %+v, want %d", got, len(tt.want))
+			}
+			for i, w := range tt.want {
+				if got[i].At != w {
+					t.Errorf("turn %d (%s) at %v, want %v", i, got[i].Direction, got[i].At, w)
+				}
+			}
+		})
+	}
+	// On a real route the arrival is at the gate's node.
+	a := iad(t)
+	r, err := Find(a, "sec-east", "gate-b41")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := r.Turns[len(r.Turns)-1]; last.At != a.Node("gate-b41").At {
+		t.Errorf("arrival at %v, want gate B41 at %v", last.At, a.Node("gate-b41").At)
+	}
+}
+
 func TestRound(t *testing.T) {
 	tests := map[float64]string{0: "0", 999.4: "999", 1234.5: "1,235", 1234567: "1,234,567"}
 	for in, want := range tests {

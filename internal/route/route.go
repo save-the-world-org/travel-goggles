@@ -47,11 +47,14 @@ const (
 
 // Turn is the next thing to do on the route and how far to walk to it.
 type Turn struct {
-	Direction   string  `json:"direction" enum:"left,right,straight,train,arrive" doc:"What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive."`
-	Metres      float64 `json:"metres" doc:"Distance to walk to the turn from the one before, in metres."`
-	Feet        float64 `json:"feet" doc:"Distance to walk to the turn from the one before, in feet."`
-	RideMinutes int     `json:"rideMinutes,omitempty" doc:"For a train turn, the ride time the data gives, wait included."`
-	Step        string  `json:"step" doc:"The turn in words." example:"Turn left"`
+	Direction   string         `json:"direction" enum:"left,right,straight,train,arrive" doc:"What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive."`
+	Metres      float64        `json:"metres" doc:"Distance to walk to the turn from the one before, in metres."`
+	Feet        float64        `json:"feet" doc:"Distance to walk to the turn from the one before, in feet."`
+	RideMinutes int            `json:"rideMinutes,omitempty" doc:"For a train turn, the ride time the data gives, wait included."`
+	Step        string         `json:"step" doc:"The turn in words." example:"Turn left"`
+	At          airports.Point `json:"at" doc:"Where the turn happens, in metres from the airport's centre point: the corner, the station the train leaves from, or the gate."`
+	Lat         float64        `json:"lat,omitempty" doc:"Where the turn happens in the real world, when the map is lined up with it (TURN_BY_LOCATION)."`
+	Lon         float64        `json:"lon,omitempty" doc:"Where the turn happens in the real world, when the map is lined up with it (TURN_BY_LOCATION)."`
 }
 
 // Route is the quickest way from one place to another.
@@ -168,8 +171,9 @@ func describe(a *airports.Airport, src, dst *airports.Node, edges []airports.Edg
 func turns(legs []Leg, dest string) []Turn {
 	out := []Turn{}
 	var run float64
-	emit := func(dir, step string, ride int) {
-		out = append(out, Turn{Direction: dir, Metres: run, Feet: run * FeetPerMetre, RideMinutes: ride, Step: step})
+	var end airports.Point // the last point walked or ridden to
+	emit := func(dir, step string, ride int, at airports.Point) {
+		out = append(out, Turn{Direction: dir, Metres: run, Feet: run * FeetPerMetre, RideMinutes: ride, Step: step, At: at})
 		run = 0
 	}
 	side := func(deg float64) string {
@@ -179,14 +183,22 @@ func turns(legs []Leg, dest string) []Turn {
 		return TurnRight
 	}
 	for _, l := range legs {
+		if len(l.Path) > 0 {
+			end = l.Path[len(l.Path)-1]
+		}
 		if l.Train {
-			emit(TurnTrain, fmt.Sprintf("Train to %s, about %d min", l.area, l.RideMinutes), l.RideMinutes)
+			var station airports.Point
+			if len(l.Path) > 0 {
+				station = l.Path[0]
+			}
+			emit(TurnTrain, fmt.Sprintf("Train to %s, about %d min", l.area, l.RideMinutes), l.RideMinutes, station)
 			continue
 		}
-		var segs []airports.Point
+		// segs[i] runs from corner[i] to the next point.
+		var segs, corner []airports.Point
 		for i := 1; i < len(l.Path); i++ {
 			if s := (airports.Point{l.Path[i][0] - l.Path[i-1][0], l.Path[i][1] - l.Path[i-1][1]}); s != (airports.Point{}) {
-				segs = append(segs, s)
+				segs, corner = append(segs, s), append(corner, l.Path[i-1])
 			}
 		}
 		var ref airports.Point
@@ -203,19 +215,19 @@ func turns(legs []Leg, dest string) []Turn {
 			case n < minRunMetres && i+1 < len(segs):
 				next := angle(ref, segs[i+1])
 				if math.Abs(next) < turnDegrees {
-					emit(TurnStraight, "Go straight on", 0)
+					emit(TurnStraight, "Go straight on", 0, corner[i])
 				} else {
-					emit(side(next), "Turn "+side(next), 0)
+					emit(side(next), "Turn "+side(next), 0, corner[i])
 					ref = segs[i+1]
 				}
 				run = n
 			default:
-				emit(side(deg), "Turn "+side(deg), 0)
+				emit(side(deg), "Turn "+side(deg), 0, corner[i])
 				ref, run = s, n
 			}
 		}
 	}
-	emit(TurnArrive, dest, 0)
+	emit(TurnArrive, dest, 0, end)
 	return out
 }
 

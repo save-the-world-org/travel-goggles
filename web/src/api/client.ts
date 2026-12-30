@@ -37,7 +37,12 @@ export function useFeatures(): Features {
     },
     staleTime: Infinity,
   })
-  return { tripCard: q.data?.tripCard === true, openMap: q.data?.openMap === true, walkingView: q.data?.walkingView === true }
+  return {
+    tripCard: q.data?.tripCard === true,
+    openMap: q.data?.openMap === true,
+    walkingView: q.data?.walkingView === true,
+    turnByLocation: q.data?.turnByLocation === true,
+  }
 }
 
 // useRoute answers the route between two places; the directions and walking views share it, so it is asked once.

@@ -53,6 +53,10 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 - `WALKING_VIEW`: the walking view (`src/WalkingView.tsx`), opened on start: the next turn from the route's `turns`
   and the feet to it, the flight and gate dim beneath, Next to move on and Map (or Back) to the map, which gains a
   Walk button. The turn index lives in `App`. Retire by 2027-05-31, two weeks after it is on in production.
+- `TURN_BY_LOCATION`: each route turn's real-world `lat`/`lon` (from `osmmap`'s fit, so only with `OPEN_MAP` on and
+  the map lined up), and `src/progress.ts`, which turns a shared position into the live feet to the turn and moves on
+  within 15 m or once past it. The position is compared on the glasses only. Reading the phone's position (#3) into
+  the walking view is still to come. Retire by 2027-06-30, two weeks after it is on in production.
 
 ## Likes and dislikes
 
