@@ -1,7 +1,10 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,8 +14,10 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/osmmap"
 )
 
 func handler(t *testing.T) http.Handler {
@@ -22,6 +27,11 @@ func handler(t *testing.T) http.Handler {
 
 func handlerWith(t *testing.T, f Features) http.Handler {
 	t.Helper()
+	return handlerOpts(t, Options{Features: f})
+}
+
+func handlerOpts(t *testing.T, o Options) http.Handler {
+	t.Helper()
 	all, err := airports.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +40,8 @@ func handlerWith(t *testing.T, f Features) http.Handler {
 		"index.html": {Data: []byte(`<meta name="mrbd-web-app-capable" content="yes">`)},
 		".well-known/meta-wearables-manifest.json": {Data: []byte(`{"version":1,"name":"Travel Goggles"}`)},
 	}
-	return New(Options{Version: "test", UI: ui, Log: slog.New(slog.NewJSONHandler(io.Discard, nil)), Features: f}, all)
+	o.Version, o.UI, o.Log = "test", ui, slog.New(slog.NewJSONHandler(io.Discard, nil))
+	return New(o, all)
 }
 
 func TestFeatures(t *testing.T) {
@@ -41,6 +52,12 @@ func TestFeatures(t *testing.T) {
 	}{
 		{"off by default", Features{}, false},
 		{"trip card on", Features{TripCard: true}, true},
+	}
+	if _, body := get(t, handlerWith(t, Features{OpenMap: true}), "/v1/features"); !strings.Contains(body, `"openMap":true`) {
+		t.Fatalf("with OPEN_MAP on, GET /v1/features = %s", body)
+	}
+	if _, body := get(t, handlerWith(t, Features{}), "/v1/features"); !strings.Contains(body, `"openMap":false`) {
+		t.Fatalf("with OPEN_MAP off, GET /v1/features = %s", body)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,6 +74,100 @@ func TestFeatures(t *testing.T) {
 				t.Fatalf("body = %s, want tripCard %v", body, tt.want)
 			}
 		})
+	}
+}
+
+// fakeMap answers a map of n points without asking OpenStreetMap, or err.
+type fakeMap struct {
+	n   int
+	err error
+}
+
+func (f fakeMap) Get(context.Context, *airports.Airport) (*osmmap.Map, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	m := &osmmap.Map{}
+	// IAD has under 200 gates.
+	for i := range max(1, f.n/10) {
+		m.Gates = append(m.Gates, airports.Point{-1309 + float64(i), 1600})
+	}
+	for len(m.Outlines)*100 < f.n {
+		o := airports.Outline{Name: "Concourse B"}
+		for i := range 100 {
+			o.Points = append(o.Points, airports.Point{-1234 + float64(i), 1234 - float64(len(m.Outlines))})
+		}
+		m.Outlines = append(m.Outlines, o)
+	}
+	return m, nil
+}
+
+func TestAirportMap(t *testing.T) {
+	tests := []struct {
+		name       string
+		f          Features
+		maps       OpenMap
+		wantSource string
+	}{
+		{"off: the schematic", Features{}, fakeMap{n: 100}, "schematic"},
+		{"on: OpenStreetMap", Features{OpenMap: true}, fakeMap{n: 100}, "openstreetmap"},
+		{"on, map failing: the schematic", Features{OpenMap: true}, fakeMap{err: errors.New("down")}, "schematic"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := get(t, handlerOpts(t, Options{Features: tt.f, OpenMap: tt.maps}), "/v1/airports/IAD")
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+			var got AirportDetail
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.MapSource != tt.wantSource {
+				t.Fatalf("mapSource = %q, want %q", got.MapSource, tt.wantSource)
+			}
+			if tt.wantSource == "schematic" {
+				if got.MapCredit != "" || len(got.MapGates) != 0 || len(got.Outlines) != 3 || got.Outlines[0].Name != "Main Terminal" {
+					t.Fatalf("want the schematic and no credit, got %+v", got)
+				}
+				return
+			}
+			if got.MapCredit != "© OpenStreetMap contributors" || len(got.Outlines) != 1 || len(got.MapGates) != 10 {
+				t.Fatalf("want the real outlines and the credit, got %+v", got)
+			}
+		})
+	}
+}
+
+// With OPEN_MAP on and Overpass failing, the airport falls back to the schematic and one warning says why.
+func TestAirportMapFallsBackWithOneWarning(t *testing.T) {
+	overpass := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}))
+	defer overpass.Close()
+	var logs bytes.Buffer
+	h := handlerOpts(t, Options{Features: Features{OpenMap: true}, OpenMap: osmmap.New(overpass.URL, slog.New(slog.NewJSONHandler(&logs, nil)))})
+	for range 3 {
+		if status, body := get(t, h, "/v1/airports/IAD"); status != http.StatusOK || !strings.Contains(body, `"mapSource":"schematic"`) {
+			t.Fatalf("status %d: %s", status, body)
+		}
+	}
+	t.Logf("logged: %s", logs.String())
+	if n := strings.Count(logs.String(), `"level":"WARN"`); n != 1 || !strings.Contains(logs.String(), "overpass answered 504") {
+		t.Fatalf("want one warning naming the failure, logged: %s", logs.String())
+	}
+}
+
+// With the map cached, the airport answers within a second and under 60 KB, even at the most outline points osmmap
+// sends (2000).
+func TestAirportMapSizeAndTime(t *testing.T) {
+	h := handlerOpts(t, Options{Features: Features{OpenMap: true}, OpenMap: fakeMap{n: 2000}})
+	start := time.Now()
+	status, body := get(t, h, "/v1/airports/IAD")
+	took := time.Since(start)
+	t.Logf("GET /v1/airports/IAD: %d, %d bytes, %s", status, len(body), took)
+	if status != http.StatusOK || len(body) >= 60<<10 || took >= time.Second {
+		t.Fatalf("status %d, %d bytes, %s; want 200, under 60 KB, under 1 s", status, len(body), took)
 	}
 }
 
@@ -120,7 +231,7 @@ func TestOpenAPIMatchesCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := NewAPI(http.NewServeMux(), "dev", all, Features{}).OpenAPI().YAML()
+	want, err := NewAPI(http.NewServeMux(), "dev", all, Features{}, nil).OpenAPI().YAML()
 	if err != nil {
 		t.Fatal(err)
 	}

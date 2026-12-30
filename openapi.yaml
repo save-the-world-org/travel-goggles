@@ -18,6 +18,31 @@ components:
           examples:
             - IAD
           type: string
+        mapCredit:
+          description: The credit to show with the map, when its data asks for one.
+          examples:
+            - © OpenStreetMap contributors
+          type: string
+        mapGates:
+          description: Gates as OpenStreetMap places them, in metres from the airport's centre point.
+          items:
+            items:
+              format: double
+              type: number
+            maxItems: 2
+            minItems: 2
+            type:
+              - array
+              - "null"
+          type:
+            - array
+            - "null"
+        mapSource:
+          description: "Where the outlines come from: the hand-traced schematic, or OpenStreetMap lined up with it (OPEN_MAP)."
+          enum:
+            - schematic
+            - openstreetmap
+          type: string
         name:
           examples:
             - Washington Dulles International
@@ -45,6 +70,7 @@ components:
         - source
         - trainSource
         - outlines
+        - mapSource
         - places
         - code
         - name
@@ -119,6 +145,9 @@ components:
           format: uri
           readOnly: true
           type: string
+        openMap:
+          description: The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP).
+          type: boolean
         phoneLocation:
           description: Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION).
           type: boolean
@@ -127,6 +156,7 @@ components:
           type: boolean
       required:
         - tripCard
+        - openMap
         - phoneLocation
       type: object
     GateNotFound:

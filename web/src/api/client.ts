@@ -39,5 +39,9 @@ export function useFeatures(): Features {
     },
     staleTime: Infinity,
   })
-  return { tripCard: q.data?.tripCard === true, phoneLocation: q.data?.phoneLocation === true }
+  return {
+    tripCard: q.data?.tripCard === true,
+    openMap: q.data?.openMap === true,
+    phoneLocation: q.data?.phoneLocation === true,
+  }
 }

@@ -93,9 +93,12 @@ type Airport struct {
 	Source         string    `json:"source"`
 	TrainSource    string    `json:"trainSource"`
 	Outlines       []Outline `json:"outlines"`
-	Nodes          []Node    `json:"nodes"`
-	Edges          []Edge    `json:"edges"`
-	GateRows       []gateRow `json:"gateRows"`
+	// OSMBounds is the box (south, west, north, east, in degrees) the terminals and gates are fetched from in
+	// OpenStreetMap, or nil where the airport has none.
+	OSMBounds *[4]float64 `json:"osmBounds,omitempty"`
+	Nodes     []Node      `json:"nodes"`
+	Edges     []Edge      `json:"edges"`
+	GateRows  []gateRow   `json:"gateRows"`
 
 	byID map[string]*Node
 }

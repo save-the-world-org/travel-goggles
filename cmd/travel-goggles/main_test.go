@@ -52,6 +52,32 @@ func TestFeaturesPhoneLocation(t *testing.T) {
 	}
 }
 
+func TestFeaturesOpenMap(t *testing.T) {
+	tests := []struct {
+		openMap string
+		want    bool
+	}{
+		{"", false},
+		{"false", false},
+		{"nonsense", false},
+		{"true", true},
+		{"1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.openMap, func(t *testing.T) {
+			got := features(func(k string) string {
+				if k == "OPEN_MAP" {
+					return tt.openMap
+				}
+				return ""
+			})
+			if got.OpenMap != tt.want || got.TripCard {
+				t.Fatalf("OPEN_MAP=%q: features = %+v, want OpenMap %v and nothing else", tt.openMap, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

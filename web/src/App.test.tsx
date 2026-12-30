@@ -14,19 +14,30 @@ const b41 = { id: 'gate-b41', name: 'Gate B41', kind: 'gate', area: 'Concourse B
 
 // The TRIP_CARD flag, as GET /v1/features answers it.
 let tripCard = false
+// The OPEN_MAP flag, and whether the server could line up OpenStreetMap's outlines.
+let openMap = false
+let fromOSM = false
 
 // A stand-in for the API, answering as the Go service does.
 function api(req: Request): Response {
   const url = new URL(req.url)
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard })
+      return json(200, { tripCard, openMap })
     case '/v1/airports':
       return json(200, { items: [{ code: 'IAD', name: 'Washington Dulles International', city: 'Dulles, Virginia' }] })
     case '/v1/airports/IAD':
       return json(200, {
         code: 'IAD', name: '', city: '', source: '', trainSource: '',
-        outlines: [{ name: 'Main Terminal', points: [[-190, -45], [190, 45]] }],
+        ...(openMap && fromOSM
+          ? {
+              mapSource: 'openstreetmap', mapCredit: '© OpenStreetMap contributors', mapGates: [[-305, 602], [-280, 601]],
+              outlines: [
+                { name: 'Main Terminal', points: [[-180, -40], [-60, -52], [185, -38], [190, 44], [-182, 47]] },
+                { name: 'Concourse B', points: [[-660, 585], [-20, 582], [-18, 622], [-662, 620]] },
+              ],
+            }
+          : { mapSource: 'schematic', outlines: [{ name: 'Main Terminal', points: [[-190, -45], [190, 45]] }] }),
         places: [east, b41],
       })
     case '/v1/airports/IAD/gates/B41':
@@ -122,6 +133,62 @@ describe('App', () => {
     expect(history.length - start).toBe(2)
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('heading', { name: 'Gate B41: from where?' })).toBeTruthy()
+  })
+})
+
+describe('Open map', () => {
+  beforeEach(() => {
+    history.replaceState(null, '')
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => api(input)))
+  })
+  afterEach(() => {
+    cleanup()
+    openMap = false
+    fromOSM = false
+    vi.unstubAllGlobals()
+  })
+
+  async function toDirections() {
+    const user = userEvent.setup()
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await user.click(await screen.findByRole('button', { name: east.name }))
+    await screen.findByText('about 6 min')
+    await waitFor(() => expect(screen.getAllByTestId('outline').length).toBeGreaterThan(0))
+  }
+
+  const footnote = 'From Main Terminal security (East). Map is a schematic, not surveyed; times assume 1.3 m/s.'
+
+  it.each([
+    ['with OPEN_MAP off', false, true],
+    ['with OPEN_MAP on but OpenStreetMap out of reach', true, false],
+  ])('%s, shows the schematic, its footnote and no credit', async (_, on, osm) => {
+    openMap = on
+    fromOSM = osm
+    await toDirections()
+    expect(screen.getByText(footnote)).toBeTruthy()
+    expect(screen.queryByText('© OpenStreetMap contributors')).toBeNull()
+    expect(screen.getAllByTestId('outline')).toHaveLength(1)
+    expect(screen.queryAllByTestId('map-gate')).toHaveLength(0)
+  })
+
+  it('with OPEN_MAP on, draws the real outlines and gates unfilled, credits OpenStreetMap and drops "schematic"', async () => {
+    openMap = true
+    fromOSM = true
+    await toDirections()
+    expect(await screen.findByText('© OpenStreetMap contributors')).toBeTruthy()
+    expect(screen.queryByText(/schematic/)).toBeNull()
+    expect(screen.getByText(/Map from OpenStreetMap/)).toBeTruthy()
+    const outlines = screen.getAllByTestId('outline')
+    expect(outlines).toHaveLength(2)
+    for (const o of outlines) expect(o.getAttribute('class')).toContain('fill-none')
+    expect(screen.getAllByTestId('map-gate')).toHaveLength(2)
+    expect(screen.getAllByTestId('route-line')).toHaveLength(3)
+    // No extra controls: Back is still the only button, and it still goes back.
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Back'])
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByRole('heading', { name: 'Gate B41: from where?' })).toBeTruthy()
   })
 })

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/osmmap"
 	"github.com/save-the-world-org/travel-goggles/internal/server"
 	"github.com/save-the-world-org/travel-goggles/web"
 )
@@ -40,7 +41,7 @@ func run(args []string, log *slog.Logger) error {
 		return err
 	}
 	if len(args) > 0 && args[0] == "openapi" {
-		b, err := server.NewAPI(http.NewServeMux(), version, all, server.Features{}).OpenAPI().YAML()
+		b, err := server.NewAPI(http.NewServeMux(), version, all, server.Features{}, nil).OpenAPI().YAML()
 		if err != nil {
 			return err
 		}
@@ -63,10 +64,20 @@ func run(args []string, log *slog.Logger) error {
 	if port == "" {
 		port = "8080"
 	}
+	f := features(os.Getenv)
+	var maps server.OpenMap
+	if f.OpenMap {
+		// OVERPASS_URL is the Overpass instance the real map comes from; fetch it now so no traveler waits on it.
+		src := osmmap.New(os.Getenv("OVERPASS_URL"), log)
+		for _, a := range all {
+			go func() { _, _ = src.Get(context.Background(), a) }()
+		}
+		maps = src
+	}
 	srv := &http.Server{
 		Addr: ":" + port,
 		Handler: server.New(server.Options{
-			Version: version, Zone: os.Getenv("ZONE"), UI: ui, Log: log, Features: features(os.Getenv),
+			Version: version, Zone: os.Getenv("ZONE"), UI: ui, Log: log, Features: f, OpenMap: maps,
 		}, all),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -94,6 +105,8 @@ func run(args []string, log *slog.Logger) error {
 // else.
 //
 //	TRIP_CARD       the trip card on the glasses; retire by 2027-03-31, two weeks after it is on in production
+//	OPEN_MAP        the real airport map from OpenStreetMap; retire by 2027-04-30, two weeks after it is on in
+//	                production
 //	PHONE_LOCATION  sharing the phone's location with the glasses; retire by 2027-04-30, two weeks after it is on in
 //	                production
 func features(getenv func(string) string) server.Features {
@@ -101,5 +114,5 @@ func features(getenv func(string) string) server.Features {
 		v, err := strconv.ParseBool(getenv(name))
 		return err == nil && v
 	}
-	return server.Features{TripCard: on("TRIP_CARD"), PhoneLocation: on("PHONE_LOCATION")}
+	return server.Features{TripCard: on("TRIP_CARD"), OpenMap: on("OPEN_MAP"), PhoneLocation: on("PHONE_LOCATION")}
 }

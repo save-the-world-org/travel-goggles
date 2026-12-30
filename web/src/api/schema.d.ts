@@ -174,6 +174,18 @@ export interface components {
             city: string;
             /** @example IAD */
             code: string;
+            /**
+             * @description The credit to show with the map, when its data asks for one.
+             * @example © OpenStreetMap contributors
+             */
+            mapCredit?: string;
+            /** @description Gates as OpenStreetMap places them, in metres from the airport's centre point. */
+            mapGates?: (number[] | null)[] | null;
+            /**
+             * @description Where the outlines come from: the hand-traced schematic, or OpenStreetMap lined up with it (OPEN_MAP).
+             * @enum {string}
+             */
+            mapSource: "schematic" | "openstreetmap";
             /** @example Washington Dulles International */
             name: string;
             /** @description Building footprints, in metres from the airport's centre point. */
@@ -238,6 +250,8 @@ export interface components {
              * @example https://example.com/schemas/Features.json
              */
             readonly $schema?: string;
+            /** @description The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP). */
+            openMap: boolean;
             /** @description Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION). */
             phoneLocation: boolean;
             /** @description The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD). */

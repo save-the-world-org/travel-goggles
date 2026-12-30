@@ -7,6 +7,8 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 
 - `cmd/travel-goggles`: the binary. No arguments serves on `$PORT`; `openapi` prints the API's description.
 - `internal/airports`: the airports' walking data (`data/*.json`, embedded), gate lookup and suggestions.
+- `internal/osmmap`: the real outlines and gates from OpenStreetMap (Overpass), lined up with the schematic by
+  gate refs, simplified and cached in memory.
 - `internal/pairing`: the in-memory relay of a phone's position to the glasses it is paired with.
 - `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps.
 - `internal/server`: the huma API on `net/http`'s ServeMux, `/metrics`, request logs, and the embedded UI at `/`.
@@ -35,8 +37,9 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 
 - No sign-in and nothing stored: the traveler's confirmation code and flight details stay on their glasses and
   phone (the owner's decision, 2026-12-28).
-- Airport data ships in the binary; there is no database yet. Mark hand-traced or estimated data as such in the
-  file.
+- Airport walkways ship in the binary; there is no database yet. Mark hand-traced or estimated data as such in the
+  file. The map's outlines may be fetched from OpenStreetMap while running, behind `OPEN_MAP` (`internal/osmmap`,
+  `docs/decisions/0002-open-map.md`): held in memory only, credited on screen, the schematic when it fails.
 
 ## Flags
 
@@ -45,6 +48,8 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 
 - `TRIP_CARD`: the trip card and the boarding line on directions. The departure time and code live only in the
   glasses' `localStorage` (`src/trip.ts`). Retire by 2027-03-31, two weeks after it is on in production.
+- `OPEN_MAP`: IAD's real terminal and concourse outlines and gates from OpenStreetMap under the route on directions,
+  with "© OpenStreetMap contributors". Retire by 2027-04-30, two weeks after it is on in production.
 - `PHONE_LOCATION`: *Use my phone's location* on the airport screen (`src/PhoneLocation.tsx`), the phone page
   (`phone.html`, `src/phone/`) and the `/v1/pairings` relay (`internal/pairing`, memory only; never log a position
   or token). Retire by 2027-04-30, two weeks after it is on in production.
