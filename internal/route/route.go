@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
@@ -87,6 +88,10 @@ type Snapped struct {
 	Edge     airports.Edge  // the edge, as the airport lists it
 	Fraction float64        // how far along the edge At is, from 0 at its From to 1 at its To
 	Metres   float64        // the distance from the position to At
+	// Path is the edge's line from its From to its To that SnapAlong snapped onto, and Seg the index of its segment At
+	// lies on; Path is nil for Snap, whose split halves walk straight.
+	Path []airports.Point
+	Seg  int
 }
 
 // Snap moves p onto the nearest walking edge, never a train edge. It answers false when every walkway is more
@@ -105,6 +110,38 @@ func Snap(a *airports.Airport, p airports.Point) (Snapped, bool) {
 				area = to.Area
 			}
 			best = Snapped{At: at, Area: area, Edge: e, Fraction: f, Metres: d}
+		}
+	}
+	return best, best.Metres <= MaxSnapMetres
+}
+
+// SnapAlong moves p onto the nearest point of a walking edge's Path, its corridor where it has one, never a train
+// edge, measuring in real metres (START_ON_CORRIDORS). Fraction is how far along the path At is. It answers false when
+// every walkway is more than MaxSnapMetres real metres away.
+func SnapAlong(a *airports.Airport, p airports.Point) (Snapped, bool) {
+	best := Snapped{Metres: math.Inf(1)}
+	scale := a.MetresPer()
+	for _, e := range a.Edges {
+		if e.Train {
+			continue
+		}
+		line := a.Path(e.From, e.To)
+		total, along := airports.PathLength(line), 0.0
+		for i := 1; i < len(line); i++ {
+			f, at := nearest(p, line[i-1], line[i])
+			seg := math.Hypot(line[i][0]-line[i-1][0], line[i][1]-line[i-1][1])
+			if d := math.Hypot(p[0]-at[0], p[1]-at[1]) * scale; d < best.Metres {
+				frac := 0.0
+				if total > 0 {
+					frac = (along + f*seg) / total
+				}
+				area := a.Node(e.From).Area
+				if frac > 0.5 {
+					area = a.Node(e.To).Area
+				}
+				best = Snapped{At: at, Area: area, Edge: e, Fraction: frac, Metres: d, Path: line, Seg: i - 1}
+			}
+			along += seg
 		}
 	}
 	return best, best.Metres <= MaxSnapMetres
@@ -174,12 +211,29 @@ func FindFrom(a *airports.Airport, s Snapped, to string) (*Route, error) {
 		}
 		return a.Node(id)
 	}
-	// The split edge's halves walk straight; every other edge keeps its path.
+	// The split edge's halves walk its Path on either side of the snapped point, or straight when s has none; every
+	// other edge keeps its path.
 	path := func(from, to string) []airports.Point {
-		if from == HereID || to == HereID {
+		if from != HereID && to != HereID {
+			return a.Path(from, to)
+		}
+		if s.Path == nil {
 			return []airports.Point{node(from).At, node(to).At}
 		}
-		return a.Path(from, to)
+		end := from // the split edge's end this half reaches
+		if from == HereID {
+			end = to
+		}
+		var half []airports.Point // the half as the edge runs, From to here or here to To
+		if end == s.Edge.From {
+			half = append(slices.Clone(s.Path[:s.Seg+1]), s.At)
+		} else {
+			half = append([]airports.Point{s.At}, s.Path[s.Seg+1:]...)
+		}
+		if (end == s.Edge.From) != (to == HereID) {
+			slices.Reverse(half)
+		}
+		return half
 	}
 	return search(graph{node, edges, a.TrainName, a.MetresPer(), path}, here, dst)
 }

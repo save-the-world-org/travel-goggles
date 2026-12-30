@@ -127,7 +127,10 @@ func (f fakeMap) Get(_ context.Context, a *airports.Airport) (*osmmap.Map, error
 		return nil, f.err
 	}
 	// A metre east or north is a millionth of a degree from 38.95, -77.45.
-	m := &osmmap.Map{LatLon: func(p airports.Point) (float64, float64) { return 38.95 + p[1]/1e6, -77.45 + p[0]/1e6 }}
+	m := &osmmap.Map{
+		LatLon: func(p airports.Point) (float64, float64) { return 38.95 + p[1]/1e6, -77.45 + p[0]/1e6 },
+		ToMap:  func(lat, lon float64) airports.Point { return airports.Point{(lon + 77.45) * 1e6, (lat - 38.95) * 1e6} },
+	}
 	if f.placed != nil {
 		m.Placed, m.MetresPer, m.Airport = f.placed, 1.25, a.Placed(f.placed, 1.25)
 		if f.places != nil {

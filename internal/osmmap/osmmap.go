@@ -48,6 +48,9 @@ type Map struct {
 	Gates    []airports.Point
 	// LatLon answers where a point of the schematic sits in the real world, by undoing the fit; nil when unknown.
 	LatLon func(p airports.Point) (lat, lon float64)
+	// ToMap answers where a real-world position sits on the schematic, by the same fit: the inverse of LatLon; nil
+	// when unknown.
+	ToMap func(lat, lon float64) airports.Point
 	// Placed is where OpenStreetMap puts each schematic gate it holds, by node id, lined up like the outlines; a gate
 	// more than maxMoved from its schematic spot is left out. MetresPer is how many real metres one map metre is.
 	Placed    map[string]airports.Point
@@ -303,7 +306,10 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 		return p[0] > minX-margin && p[0] < maxX+margin && p[1] > minY-margin && p[1] < maxY+margin
 	}
 
-	m := &Map{LatLon: func(p airports.Point) (float64, float64) { return unproject(t.invert(p), lat0, lon0) }}
+	m := &Map{
+		LatLon: func(p airports.Point) (float64, float64) { return unproject(t.invert(p), lat0, lon0) },
+		ToMap:  func(lat, lon float64) airports.Point { return t.apply(project(lat, lon, lat0, lon0)) },
+	}
 	total := 0
 	for _, e := range els {
 		// The places' ways come in the same answer; only terminals are outlines.

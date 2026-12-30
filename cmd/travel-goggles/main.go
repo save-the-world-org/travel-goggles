@@ -132,6 +132,10 @@ func run(args []string, log *slog.Logger) error {
 //	OPEN_MAP_CORRIDORS  the route's walks along OpenStreetMap's indoor corridors where they fit, which needs
 //	                    OPEN_MAP_PLACES, OPEN_MAP_ROUTE and OPEN_MAP too; retire by 2027-09-30, two weeks after it is
 //	                    on in production
+//	START_ON_CORRIDORS  directions from where the phone is starting on OpenStreetMap's corridors, the position placed
+//	                    by the real map's gate fit, which needs START_FROM_HERE, PHONE_LOCATION, OPEN_MAP_CORRIDORS,
+//	                    OPEN_MAP_PLACES, OPEN_MAP_ROUTE and OPEN_MAP too; retire by 2027-09-30, two weeks after it is
+//	                    on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
 		v, err := strconv.ParseBool(getenv(name))
@@ -153,6 +157,8 @@ func features(getenv func(string) string) server.Features {
 		OpenMapPlaces:  on("OPEN_MAP_PLACES") && on("OPEN_MAP_ROUTE") && on("OPEN_MAP"),
 		OpenMapCorridors: on("OPEN_MAP_CORRIDORS") && on("OPEN_MAP_PLACES") && on("OPEN_MAP_ROUTE") &&
 			on("OPEN_MAP"),
+		StartOnCorridors: on("START_ON_CORRIDORS") && on("START_FROM_HERE") && on("PHONE_LOCATION") &&
+			on("OPEN_MAP_CORRIDORS") && on("OPEN_MAP_PLACES") && on("OPEN_MAP_ROUTE") && on("OPEN_MAP"),
 	}
 }
 
