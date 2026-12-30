@@ -50,7 +50,18 @@ describe('progress', () => {
   })
 
   it('never moves back', () => {
-    expect(progress(turns, 1, at(0))).toEqual({ index: 1, feet: expect.closeTo(656, 0) as number })
+    expect(progress(turns, 1, at(0))).toEqual({ index: 1, feet: expect.closeTo(656, 0) as number, arrived: false })
+  })
+
+  it.each([
+    ['at the gate', 2, 300, true],
+    ['15 m short of the gate', 2, 285, true],
+    ['16 m short of the gate', 2, 284, false],
+    ['15 m past the gate', 2, 315, true],
+    ['within 15 m of an earlier turn', 0, 100, false],
+    ['reaching the gate from an earlier turn', 0, 300, true],
+  ])('arrived %s is %s', (_, index, north, want) => {
+    expect(progress(turns, index, at(north)).arrived).toBe(want)
   })
 
   it.each([
@@ -58,11 +69,12 @@ describe('progress', () => {
     ['a fix less accurate than 50 m', at(95, 60)],
     ['a fix without accuracy', at(95, Number.NaN)],
   ])('changes nothing with %s', (_, fix) => {
-    expect(progress(turns, 0, fix)).toEqual({ index: 0, feet: null })
+    expect(progress(turns, 0, fix)).toEqual({ index: 0, feet: null, arrived: false })
   })
 
   it('changes nothing when the turns have no real-world position', () => {
     const plain = turns.map((t) => ({ ...t, lat: undefined, lon: undefined }))
-    expect(progress(plain, 0, at(95))).toEqual({ index: 0, feet: null })
+    expect(progress(plain, 0, at(95))).toEqual({ index: 0, feet: null, arrived: false })
+    expect(progress(plain, 2, at(300)).arrived).toBe(false)
   })
 })

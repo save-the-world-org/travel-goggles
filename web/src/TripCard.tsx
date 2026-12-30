@@ -11,6 +11,7 @@ import {
   parseCode,
   parseDeparture,
   parseFlight,
+  parseGate,
   saveTrip,
   timeLeft,
   useNow,
@@ -18,13 +19,14 @@ import {
 } from './trip'
 
 // TripCard keeps the departure time, confirmation code and flight on the glasses and counts down to check-in closing and
-// boarding. Nothing here calls the API.
-export function TripCard() {
+// boarding. Nothing here calls the API. onWaiting, behind WAITING_VIEW, adds the Gate field and a Waiting button.
+export function TripCard({ onWaiting }: { onWaiting?: () => void }) {
   const now = useNow()
   const [trip, setTrip] = useState<Trip | null>(loadTrip)
   const [departure, setDeparture] = useState(trip?.departure ?? '')
   const [code, setCode] = useState(trip?.code ?? '')
   const [flight, setFlight] = useState(trip?.flight ?? '')
+  const [gate, setGate] = useState(trip?.gate ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const first = useFocusOnMount<HTMLInputElement>()
 
@@ -33,15 +35,18 @@ export function TripCard() {
     const d = departure.trim() ? parseDeparture(departure) : ''
     const c = code.trim() ? parseCode(code) : ''
     const f = flight.trim() ? parseFlight(flight) : ''
+    const g = gate.trim() ? parseGate(gate) : ''
     if (d === null) return setProblem('Type the departure time as HH:MM, such as 14:30.')
     if (c === null) return setProblem('The confirmation code is 6 letters or digits.')
     if (f === null) return setProblem('The flight is up to 8 letters, digits and spaces, such as UA 924.')
-    const next = { departure: d, code: c, flight: f }
+    if (g === null) return setProblem('The gate is up to 4 letters or digits, such as B41.')
+    const next: Trip = { departure: d, code: c, flight: f, ...(g ? { gate: g } : {}) }
     saveTrip(next)
     setTrip(next)
     setDeparture(d)
     setCode(c)
     setFlight(f)
+    setGate(g)
     setProblem(null)
   }
 
@@ -51,8 +56,15 @@ export function TripCard() {
     setDeparture('')
     setCode('')
     setFlight('')
+    setGate('')
     setProblem(null)
   }
+
+  const saveButton = (
+    <button type="submit" className="choice w-auto">
+      Save
+    </button>
+  )
 
   const dep = trip?.departure ? departureAt(now, trip.departure) : null
 
@@ -92,10 +104,22 @@ export function TripCard() {
             autoCapitalize="characters"
             autoComplete="off"
           />
-          <button type="submit" className="choice w-auto">
-            Save
-          </button>
+          {!onWaiting && saveButton}
         </label>
+        {onWaiting && (
+          <label className="flex items-center gap-3">
+            <span className="w-32">Gate</span>
+            <input
+              className="field w-40"
+              value={gate}
+              onInput={(e) => setGate((e.target as HTMLInputElement).value)}
+              placeholder="B41"
+              autoCapitalize="characters"
+              autoComplete="off"
+            />
+            {saveButton}
+          </label>
+        )}
         {problem && <p role="alert">{problem}</p>}
       </form>
       {dep && (
@@ -119,6 +143,11 @@ export function TripCard() {
         <button type="button" className="choice" onClick={clear}>
           Clear trip
         </button>
+        {onWaiting && (
+          <button type="button" className="choice" onClick={onWaiting}>
+            Waiting
+          </button>
+        )}
         <button type="button" className="choice" onClick={() => history.back()}>
           Back
         </button>

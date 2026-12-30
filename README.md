@@ -52,6 +52,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API the real map is fetched from, while `OPEN_MAP` is on. |
 | `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
 | `DFW_DIRECTIONS` | `false` | Release flag: serve Dallas/Fort Worth (DFW) with its Skylink legs; while off, DFW is not listed and `GET /v1/airports/DFW` answers 404. Retire by 2027-07-31. |
+| `WAITING_VIEW` | `false` | Release flag: the waiting view, only the gate and the time boarding starts on a black screen, from a Waiting button on every screen, and by itself once per route on reaching the gate (with `WALKING_VIEW` and `TURN_BY_LOCATION`); one press goes back. Adds an optional Gate to the trip card, kept on the glasses. Retire by 2027-06-30. |
 
 ## How it ships
 

@@ -47,8 +47,12 @@ export function WalkingView(props: {
   fix?: Fix | null
   onNext: () => void
   onReach?: (turn: number) => void
+  // onArrive is called once the shared position is within reach of the arrival; onWaiting, behind WAITING_VIEW,
+  // opens the waiting view by hand.
+  onArrive?: () => void
+  onWaiting?: () => void
 }) {
-  const { airport, from, to, token, turn, flight, fix = null, onNext, onReach } = props
+  const { airport, from, to, token, turn, flight, fix = null, onNext, onReach, onArrive, onWaiting } = props
   const route = useRoute(airport, from.id, to.id, token)
   const turns = route.data?.turns ?? []
   const live = progress(turns, Math.max(0, Math.min(turn, turns.length - 1)), fix)
@@ -58,6 +62,9 @@ export function WalkingView(props: {
   useEffect(() => {
     if (i > turn) onReach?.(i)
   }, [i, turn, onReach])
+  useEffect(() => {
+    if (live.arrived) onArrive?.()
+  }, [live.arrived, onArrive])
   const hasNext = i < turns.length - 1
   const next = useRef<HTMLButtonElement>(null)
   const map = useRef<HTMLButtonElement>(null)
@@ -88,6 +95,11 @@ export function WalkingView(props: {
         <button type="button" className="choice text-center" ref={map} onClick={() => history.back()}>
           Map
         </button>
+        {onWaiting && (
+          <button type="button" className="choice text-center" onClick={onWaiting}>
+            Waiting
+          </button>
+        )}
       </div>
       <p className="text-dim text-xs">{[flight, to.name].filter(Boolean).join(' · ')}</p>
     </main>

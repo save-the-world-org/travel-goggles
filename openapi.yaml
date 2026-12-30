@@ -160,6 +160,9 @@ components:
         turnByLocation:
           description: The walking view counts down to and moves on at each turn by the shared location; the route's turns carry lat and lon (TURN_BY_LOCATION).
           type: boolean
+        waitingView:
+          description: "The waiting view: only the gate and boarding time, chosen by hand or opened on reaching the gate (WAITING_VIEW)."
+          type: boolean
         walkingView:
           description: "The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW)."
           type: boolean
@@ -170,6 +173,7 @@ components:
         - phoneLocation
         - startFromHere
         - turnByLocation
+        - waitingView
       type: object
     GateNotFound:
       additionalProperties: false
