@@ -10,6 +10,10 @@ export function distance(feet: number | null | undefined, metres: number | null 
   return `${whole.format(feet)} ft (${whole.format(metres)} m)`
 }
 
+export function feet(ft: number | null | undefined): string {
+  return known(ft) ? `${whole.format(ft)} ft` : UNKNOWN
+}
+
 export function minutes(m: number | null | undefined): string {
   return known(m) ? `about ${m} min` : UNKNOWN
 }

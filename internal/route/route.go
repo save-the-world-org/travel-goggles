@@ -27,6 +27,31 @@ type Leg struct {
 	RideMinutes int              `json:"rideMinutes,omitempty" doc:"For a train leg, the ride time the data gives, wait included."`
 	Path        []airports.Point `json:"path" doc:"The leg's line, in metres from the airport's centre point."`
 	Step        string           `json:"step" doc:"The direction for this leg."`
+	area        string           // the area the leg ends in
+}
+
+// The kinds of turn.
+const (
+	TurnLeft     = "left"
+	TurnRight    = "right"
+	TurnStraight = "straight"
+	TurnTrain    = "train"
+	TurnArrive   = "arrive"
+)
+
+// A heading change under turnDegrees is not a turn; a corner shorter than minRunMetres between two turns is a jog.
+const (
+	turnDegrees  = 30
+	minRunMetres = 10
+)
+
+// Turn is the next thing to do on the route and how far to walk to it.
+type Turn struct {
+	Direction   string  `json:"direction" enum:"left,right,straight,train,arrive" doc:"What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive."`
+	Metres      float64 `json:"metres" doc:"Distance to walk to the turn from the one before, in metres."`
+	Feet        float64 `json:"feet" doc:"Distance to walk to the turn from the one before, in feet."`
+	RideMinutes int     `json:"rideMinutes,omitempty" doc:"For a train turn, the ride time the data gives, wait included."`
+	Step        string  `json:"step" doc:"The turn in words." example:"Turn left"`
 }
 
 // Route is the quickest way from one place to another.
@@ -39,6 +64,7 @@ type Route struct {
 	TrainMinutes int     `json:"trainMinutes" doc:"AeroTrain ride time of all the train legs."`
 	Minutes      int     `json:"minutes" doc:"About how long the route takes: walking time plus train time."`
 	Legs         []Leg   `json:"legs" doc:"The route's legs, in order."`
+	Turns        []Turn  `json:"turns" doc:"The route's turns, in order, each with the walk to it; the last is the arrival. The feet add up to walkFeet."`
 }
 
 // Find answers the quickest route from node from to node to, by walking time plus train ride time.
@@ -108,6 +134,7 @@ func describe(a *airports.Airport, src, dst *airports.Node, edges []airports.Edg
 			}
 		}
 		end := a.Node(edges[j-1].To)
+		leg.area = end.Area
 		if leg.Train {
 			leg.Step = fmt.Sprintf("Take the AeroTrain to %s (about %d min)", end.Area, leg.RideMinutes)
 			r.TrainMinutes += leg.RideMinutes
@@ -131,7 +158,70 @@ func describe(a *airports.Airport, src, dst *airports.Node, edges []airports.Edg
 	r.WalkFeet = r.WalkMetres * FeetPerMetre
 	r.WalkMinutes = int(math.Ceil(r.WalkMetres / WalkSpeed / 60))
 	r.Minutes = r.WalkMinutes + r.TrainMinutes
+	r.Turns = turns(r.Legs, dst.Name)
 	return r
+}
+
+// turns reads the turns off the legs' paths. Points have X east and Y toward the concourses, so a positive cross
+// product of two headings is a left turn. Heading changes under turnDegrees add to the run, measured from the
+// heading the run started on; a corner shorter than minRunMetres that comes back to that heading is straight on.
+func turns(legs []Leg, dest string) []Turn {
+	out := []Turn{}
+	var run float64
+	emit := func(dir, step string, ride int) {
+		out = append(out, Turn{Direction: dir, Metres: run, Feet: run * FeetPerMetre, RideMinutes: ride, Step: step})
+		run = 0
+	}
+	side := func(deg float64) string {
+		if deg > 0 {
+			return TurnLeft
+		}
+		return TurnRight
+	}
+	for _, l := range legs {
+		if l.Train {
+			emit(TurnTrain, fmt.Sprintf("Train to %s, about %d min", l.area, l.RideMinutes), l.RideMinutes)
+			continue
+		}
+		var segs []airports.Point
+		for i := 1; i < len(l.Path); i++ {
+			if s := (airports.Point{l.Path[i][0] - l.Path[i-1][0], l.Path[i][1] - l.Path[i-1][1]}); s != (airports.Point{}) {
+				segs = append(segs, s)
+			}
+		}
+		var ref airports.Point
+		for i := 0; i < len(segs); i++ {
+			s, n := segs[i], math.Hypot(segs[i][0], segs[i][1])
+			if i == 0 {
+				ref, run = s, run+n
+				continue
+			}
+			deg := angle(ref, s)
+			switch {
+			case math.Abs(deg) < turnDegrees:
+				run += n
+			case n < minRunMetres && i+1 < len(segs):
+				next := angle(ref, segs[i+1])
+				if math.Abs(next) < turnDegrees {
+					emit(TurnStraight, "Go straight on", 0)
+				} else {
+					emit(side(next), "Turn "+side(next), 0)
+					ref = segs[i+1]
+				}
+				run = n
+			default:
+				emit(side(deg), "Turn "+side(deg), 0)
+				ref, run = s, n
+			}
+		}
+	}
+	emit(TurnArrive, dest, 0)
+	return out
+}
+
+// angle is the signed change of heading from a to b, in degrees: positive turns left.
+func angle(a, b airports.Point) float64 {
+	return math.Atan2(a[0]*b[1]-a[1]*b[0], a[0]*b[0]+a[1]*b[1]) * 180 / math.Pi
 }
 
 // Round writes a distance as whole units with thousands separators.

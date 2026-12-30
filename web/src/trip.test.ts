@@ -8,6 +8,7 @@ import {
   loadTrip,
   parseCode,
   parseDeparture,
+  parseFlight,
   saveTrip,
   timeLeft,
   useNow,
@@ -71,6 +72,18 @@ describe('trip input', () => {
   })
 
   it.each([
+    [' ua 924 ', 'UA 924'],
+    ['ua   924', 'UA 924'],
+    ['BA0293', 'BA0293'],
+    ['UA 92412', 'UA 92412'],
+    ['UA 924123', null],
+    ['UA-924', null],
+    ['', null],
+  ])('parseFlight(%j) is %s', (typed, want) => {
+    expect(parseFlight(typed)).toBe(want)
+  })
+
+  it.each([
     ['14:30', '14:30'],
     ['1430', '14:30'],
     ['9:05', '09:05'],
@@ -110,12 +123,18 @@ describe('trip storage', () => {
   })
 
   it('keeps the trip in localStorage and clears it', () => {
-    saveTrip({ departure: '14:30', code: 'AB12CD' })
-    expect(JSON.parse(localStorage.getItem('travelGoggles.trip')!)).toEqual({ departure: '14:30', code: 'AB12CD' })
-    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD' })
+    const trip = { departure: '14:30', code: 'AB12CD', flight: 'UA 924' }
+    saveTrip(trip)
+    expect(JSON.parse(localStorage.getItem('travelGoggles.trip')!)).toEqual(trip)
+    expect(loadTrip()).toEqual(trip)
     clearTrip()
     expect(localStorage.getItem('travelGoggles.trip')).toBeNull()
     expect(loadTrip()).toBeNull()
+  })
+
+  it('loads a trip saved before the flight field with the flight empty', () => {
+    localStorage.setItem('travelGoggles.trip', JSON.stringify({ departure: '14:30', code: 'AB12CD' }))
+    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD', flight: '' })
   })
 
   it('falls back to memory for the session when storage is blocked', () => {
@@ -125,8 +144,8 @@ describe('trip storage', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked)
-    saveTrip({ departure: '14:30', code: 'AB12CD' })
-    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD' })
+    saveTrip({ departure: '14:30', code: 'AB12CD', flight: '' })
+    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD', flight: '' })
     clearTrip()
     expect(loadTrip()).toBeNull()
   })

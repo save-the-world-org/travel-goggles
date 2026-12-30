@@ -198,6 +198,8 @@ export interface components {
             openMap: boolean;
             /** @description The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD). */
             tripCard: boolean;
+            /** @description The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW). */
+            walkingView: boolean;
         };
         GateNotFound: {
             /**
@@ -312,6 +314,8 @@ export interface components {
              * @description AeroTrain ride time of all the train legs.
              */
             trainMinutes: number;
+            /** @description The route's turns, in order, each with the walk to it; the last is the arrival. The feet add up to walkFeet. */
+            turns: components["schemas"]["Turn"][] | null;
             /**
              * Format: double
              * @description Distance walked, in feet.
@@ -327,6 +331,33 @@ export interface components {
              * @description Walking time at 1.3 m/s, rounded up to the next minute.
              */
             walkMinutes: number;
+        };
+        Turn: {
+            /**
+             * @description What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive.
+             * @enum {string}
+             */
+            direction: "left" | "right" | "straight" | "train" | "arrive";
+            /**
+             * Format: double
+             * @description Distance to walk to the turn from the one before, in feet.
+             */
+            feet: number;
+            /**
+             * Format: double
+             * @description Distance to walk to the turn from the one before, in metres.
+             */
+            metres: number;
+            /**
+             * Format: int64
+             * @description For a train turn, the ride time the data gives, wait included.
+             */
+            rideMinutes?: number;
+            /**
+             * @description The turn in words.
+             * @example Turn left
+             */
+            step: string;
         };
     };
     responses: never;

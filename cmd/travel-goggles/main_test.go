@@ -59,6 +59,32 @@ func TestFeaturesOpenMap(t *testing.T) {
 	}
 }
 
+func TestFeaturesWalkingView(t *testing.T) {
+	tests := []struct {
+		walkingView string
+		want        bool
+	}{
+		{"", false},
+		{"false", false},
+		{"nonsense", false},
+		{"true", true},
+		{"1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.walkingView, func(t *testing.T) {
+			got := features(func(k string) string {
+				if k == "WALKING_VIEW" {
+					return tt.walkingView
+				}
+				return ""
+			})
+			if got.WalkingView != tt.want || got.TripCard || got.OpenMap {
+				t.Fatalf("WALKING_VIEW=%q: features = %+v, want WalkingView %v and nothing else", tt.walkingView, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

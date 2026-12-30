@@ -26,7 +26,8 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
   focus; Enter fires `click`. Don't handle keys yourself. Each screen focuses its first control
   (`src/focus.ts`).
 - Back is `history.back()`. The host allows five history entries: push at most one per screen. The screens are
-  airport, gate (with the starting point), directions and trip (behind `TRIP_CARD`, reached from the gate step).
+  airport, gate (with the starting point), directions, walking (behind `WALKING_VIEW`, pushed after directions on
+  start, so Back reaches the map) and trip (behind `TRIP_CARD`, reached from the gate step).
 - `<meta name="mrbd-web-app-capable" content="yes">` and `application-name` stay in `web/index.html`;
   `web/public/.well-known/meta-wearables-manifest.json` gives the glasses the name, icon and colour.
 - Keep the first load under 300 KB and 15 requests; `web/scripts/size-check.mjs` fails the build past them.
@@ -49,6 +50,9 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   glasses' `localStorage` (`src/trip.ts`). Retire by 2027-03-31, two weeks after it is on in production.
 - `OPEN_MAP`: IAD's real terminal and concourse outlines and gates from OpenStreetMap under the route on directions,
   with "© OpenStreetMap contributors". Retire by 2027-04-30, two weeks after it is on in production.
+- `WALKING_VIEW`: the walking view (`src/WalkingView.tsx`), opened on start: the next turn from the route's `turns`
+  and the feet to it, the flight and gate dim beneath, Next to move on and Map (or Back) to the map, which gains a
+  Walk button. The turn index lives in `App`. Retire by 2027-05-31, two weeks after it is on in production.
 
 ## Likes and dislikes
 

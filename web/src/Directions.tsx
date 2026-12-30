@@ -1,14 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
-import { useClient, useFeatures, type Place } from './api/client'
+import { useClient, useFeatures, useRoute, type Place } from './api/client'
 import { distance, minutes, UNKNOWN } from './format'
 import { MapView } from './MapView'
 import { Screen } from './Screen'
 import { useFocusOnMount } from './focus'
 import { boardingVerdict, useNow } from './trip'
 
-// departure is the trip card's "HH:MM", read from the glasses; without one there is no boarding line.
-export function Directions(props: { airport: string; from: Place; to: Place; departure?: string | null }) {
-  const { airport, from, to, departure } = props
+// departure is the trip card's "HH:MM", read from the glasses; without one there is no boarding line. onWalk, behind
+// WALKING_VIEW, opens the walking view again.
+export function Directions(props: {
+  airport: string
+  from: Place
+  to: Place
+  departure?: string | null
+  onWalk?: () => void
+}) {
+  const { airport, from, to, departure, onWalk } = props
   const now = useNow()
   const client = useClient()
   const detail = useQuery({
@@ -19,16 +26,7 @@ export function Directions(props: { airport: string; from: Place; to: Place; dep
       return data
     },
   })
-  const route = useQuery({
-    queryKey: ['route', airport, from.id, to.id],
-    queryFn: async () => {
-      const { data, error } = await client.GET('/v1/airports/{code}/route', {
-        params: { path: { code: airport }, query: { from: from.id, to: to.id } },
-      })
-      if (error) throw new Error(error.detail ?? 'Could not find a route')
-      return data
-    },
-  })
+  const route = useRoute(airport, from.id, to.id)
   const r = route.data
   const legs = r?.legs ?? []
   const back = useFocusOnMount<HTMLButtonElement>()
@@ -58,9 +56,16 @@ export function Directions(props: { airport: string; from: Place; to: Place; dep
           <li key={i}>{l.step}</li>
         ))}
       </ol>
-      <button type="button" className="choice mt-auto" ref={back} onClick={() => history.back()}>
-        Back
-      </button>
+      <div className="mt-auto flex gap-2">
+        {onWalk && (
+          <button type="button" className="choice" onClick={onWalk}>
+            Walk
+          </button>
+        )}
+        <button type="button" className="choice" ref={back} onClick={() => history.back()}>
+          Back
+        </button>
+      </div>
       <p className="text-dim text-xs">
         From {from.name}.{' '}
         {real ? 'Map from OpenStreetMap; route drawn on it' : 'Map is a schematic, not surveyed'}; times assume 1.3 m/s.

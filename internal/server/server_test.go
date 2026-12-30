@@ -59,6 +59,12 @@ func TestFeatures(t *testing.T) {
 	if _, body := get(t, handlerWith(t, Features{}), "/v1/features"); !strings.Contains(body, `"openMap":false`) {
 		t.Fatalf("with OPEN_MAP off, GET /v1/features = %s", body)
 	}
+	if _, body := get(t, handlerWith(t, Features{WalkingView: true}), "/v1/features"); !strings.Contains(body, `"walkingView":true`) {
+		t.Fatalf("with WALKING_VIEW on, GET /v1/features = %s", body)
+	}
+	if _, body := get(t, handlerWith(t, Features{}), "/v1/features"); !strings.Contains(body, `"walkingView":false`) {
+		t.Fatalf("with WALKING_VIEW off, GET /v1/features = %s", body)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			status, body := get(t, handlerWith(t, tt.f), "/v1/features")
@@ -191,7 +197,7 @@ func TestEndpoints(t *testing.T) {
 		{"/v1/airports/iad", 200, []string{`"Main Terminal security (East)"`, `"outlines"`}},
 		{"/v1/airports/XXX", 404, []string{"airport XXX is not covered"}},
 		{"/v1/airports/IAD/gates/b41", 200, []string{`"id":"gate-b41"`}},
-		{"/v1/airports/IAD/route?from=sec-east&to=gate-b41", 200, []string{"Take the AeroTrain to Concourse B", `"walkMetres"`}},
+		{"/v1/airports/IAD/route?from=sec-east&to=gate-b41", 200, []string{"Take the AeroTrain to Concourse B", `"walkMetres"`, `"turns":[`, `"direction":"train"`, `"direction":"arrive"`}},
 		{"/v1/airports/IAD/route?from=sec-east&to=mt-hub", 404, []string{"place mt-hub is not known"}},
 		{"/v1/airports/IAD/route?from=sec-east", 422, nil},
 		{"/metrics", 200, []string{`travel_goggles_build_info{version="test"} 1`}},

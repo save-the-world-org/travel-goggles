@@ -40,6 +40,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `ZONE`         | empty   | The zone's name, written on every request's log line.                  |
 | `TRIP_CARD`    | `false` | Release flag: the trip card (departure time, confirmation code, check-in and boarding countdowns, the boarding line on directions). What the traveler types stays in the glasses' storage and never reaches the server. Retire by 2027-03-31. |
 | `OPEN_MAP`     | `false` | Release flag: draw the airport's real terminal outlines and gates from OpenStreetMap under the route, credited on screen; the schematic when they can't be fetched or lined up (the log says why). Retire by 2027-04-30. |
+| `WALKING_VIEW` | `false` | Release flag: open the walking view on start, showing only the next turn and the feet to it, with the flight (from the trip card) and gate dim beneath; a press moves on, Back or Map returns to the map. Retire by 2027-05-31. |
 | `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API the real map is fetched from, while `OPEN_MAP` is on. |
 
 ## How it ships
