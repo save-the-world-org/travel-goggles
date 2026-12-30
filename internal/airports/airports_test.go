@@ -81,12 +81,37 @@ func TestPlaces(t *testing.T) {
 	}
 }
 
+func TestDistanceKm(t *testing.T) {
+	near := LatLon{Lat: 38.9531, Lon: -77.4565}
+	tests := []struct {
+		name     string
+		a, b     LatLon
+		min, max float64
+	}{
+		{"same point", near, near, 0, 0},
+		{"IAD's point to a spot near IAD", iad(t).Location, near, 0.5, 1.5},
+		{"Dulles to Dallas Fort Worth", LatLon{Lat: 38.9445, Lon: -77.4558}, LatLon{Lat: 32.8968, Lon: -97.0380}, 1800, 1900},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if d := DistanceKm(tt.a, tt.b); d < tt.min || d > tt.max {
+				t.Fatalf("DistanceKm = %.3f, want %.0f to %.0f", d, tt.min, tt.max)
+			}
+		})
+	}
+}
+
 func TestParseRejectsBadData(t *testing.T) {
+	// at is a valid location, so each case fails for its own reason.
+	const at = `"location":{"lat":1,"lon":2},"locationSource":"s",`
 	tests := map[string]string{
-		"unknown edge end": `{"code":"X","nodes":[{"id":"a"}],"edges":[{"from":"a","to":"b"}]}`,
-		"train no time":    `{"code":"X","nodes":[{"id":"a"},{"id":"b"}],"edges":[{"from":"a","to":"b","train":true}]}`,
-		"duplicate node":   `{"code":"X","nodes":[{"id":"a"},{"id":"a"}]}`,
-		"unknown row end":  `{"code":"X","nodes":[{"id":"a"}],"gateRows":[{"prefix":"A","first":1,"last":2,"from":"a","to":"z"}]}`,
+		"unknown edge end":   `{"code":"X",` + at + `"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"b"}]}`,
+		"train no time":      `{"code":"X",` + at + `"nodes":[{"id":"a"},{"id":"b"}],"edges":[{"from":"a","to":"b","train":true}]}`,
+		"duplicate node":     `{"code":"X",` + at + `"nodes":[{"id":"a"},{"id":"a"}]}`,
+		"unknown row end":    `{"code":"X",` + at + `"nodes":[{"id":"a"}],"gateRows":[{"prefix":"A","first":1,"last":2,"from":"a","to":"z"}]}`,
+		"no location":        `{"code":"X","nodes":[{"id":"a"}]}`,
+		"location no source": `{"code":"X","location":{"lat":1,"lon":2},"nodes":[{"id":"a"}]}`,
+		"latitude past 90":   `{"code":"X","location":{"lat":91,"lon":2},"locationSource":"s","nodes":[{"id":"a"}]}`,
 	}
 	for name, in := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -94,5 +119,8 @@ func TestParseRejectsBadData(t *testing.T) {
 				t.Fatal("parse accepted bad data")
 			}
 		})
+	}
+	if _, err := parse([]byte(`{"code":"X",` + at + `"nodes":[{"id":"a"}]}`)); err != nil {
+		t.Fatalf("parse rejected good data: %v", err)
 	}
 }

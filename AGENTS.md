@@ -9,6 +9,7 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
 - `internal/airports`: the airports' walking data (`data/*.json`, embedded), gate lookup and suggestions.
 - `internal/osmmap`: the real outlines and gates from OpenStreetMap (Overpass), lined up with the schematic by
   gate refs, simplified and cached in memory.
+- `internal/pairing`: the in-memory relay of a phone's position to the glasses it is paired with.
 - `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps.
 - `internal/server`: the huma API on `net/http`'s ServeMux, `/metrics`, request logs, and the embedded UI at `/`.
 - `web/`: the glasses' UI, React and TypeScript (strict) on `preact/compat`, Vite, Tailwind (tokens in
@@ -53,6 +54,9 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 - `WALKING_VIEW`: the walking view (`src/WalkingView.tsx`), opened on start: the next turn from the route's `turns`
   and the feet to it, the flight and gate dim beneath, Next to move on and Map (or Back) to the map, which gains a
   Walk button. The turn index lives in `App`. Retire by 2027-05-31, two weeks after it is on in production.
+- `PHONE_LOCATION`: *Use my phone's location* on the airport screen (`src/PhoneLocation.tsx`), the phone page
+  (`phone.html`, `src/phone/`) and the `/v1/pairings` relay (`internal/pairing`, memory only; never log a position
+  or token). Retire by 2027-04-30, two weeks after it is on in production.
 
 ## Likes and dislikes
 

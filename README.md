@@ -24,7 +24,13 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 
 ## API
 
-- `GET /v1/airports`: the airports covered.
+- `GET /v1/airports`: the airports covered, by code; with `?lat=&lon=`, nearest first with each one's `distanceKm`.
+- `POST /v1/pairings`, `PUT` and `DELETE /v1/pairings/{code}/position`, `GET /v1/pairing/position`: the phone's
+  location relayed to the glasses (behind `PHONE_LOCATION`, 404 while it is off). The glasses make a pairing and get
+  a 6-character code to show and a token only they hold; the phone page (`/phone.html`) sends its position with the
+  code; the glasses read it with the token in `X-Pairing-Token`. Held in memory only: a position expires 2 minutes
+  after the phone last sent it, an unused pairing after 15 minutes, and at most 20,000 pairings are open (then 503).
+  The relay lives in one copy of the app; a second replica would split pairings between them.
 - `GET /v1/airports/{code}`: the airport's map (building outlines, in metres) and the places a traveler can pick.
 - `GET /v1/airports/{code}/gates/{gate}`: a gate by the name typed; 404 with `suggestions` when there is no such gate.
 - `GET /v1/airports/{code}/route?from=&to=`: the quickest route, by walking time at 1.3 m/s plus AeroTrain ride time.
@@ -42,6 +48,7 @@ from it. A test fails when `openapi.yaml` drifts from the code.
 | `OPEN_MAP`     | `false` | Release flag: draw the airport's real terminal outlines and gates from OpenStreetMap under the route, credited on screen; the schematic when they can't be fetched or lined up (the log says why). Retire by 2027-04-30. |
 | `WALKING_VIEW` | `false` | Release flag: open the walking view on start, showing only the next turn and the feet to it, with the flight (from the trip card) and gate dim beneath; a press moves on, Back or Map returns to the map. Retire by 2027-05-31. |
 | `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API the real map is fetched from, while `OPEN_MAP` is on. |
+| `PHONE_LOCATION` | `false` | Release flag: *Use my phone's location* on the airport screen and the phone page at `/phone.html`; with a shared position the airport list is nearest first with distances. Positions are held in memory only and never logged. Retire by 2027-04-30. |
 
 ## How it ships
 
@@ -57,6 +64,7 @@ Goggles from the glasses' apps.
 ## Airport data
 
 `internal/airports/data/iad.json` is a schematic of IAD traced by hand, not surveyed, and AeroTrain ride times are
-estimates; both say so in the file. Nothing a traveler types is stored. With `OPEN_MAP` on, the map's outlines come
-from OpenStreetMap (© OpenStreetMap contributors, ODbL), fetched by the server, kept in memory for a day and never
-written to disk; the route still follows the schematic's walkways.
+estimates; both say so in the file. Its `location` is the FAA's published airport reference point, used only to sort
+airports by distance; every airport file must carry one, or loading fails. Nothing a traveler types is stored. With
+`OPEN_MAP` on, the map's outlines come from OpenStreetMap (© OpenStreetMap contributors, ODbL), fetched by the
+server, kept in memory for a day and never written to disk; the route still follows the schematic's walkways.

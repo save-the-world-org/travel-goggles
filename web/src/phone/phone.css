@@ -1,0 +1,18 @@
+@import 'tailwindcss';
+
+/* The phone page is read in daylight or in the dark, so it follows the phone's scheme. */
+@layer base {
+  html,
+  body {
+    color-scheme: light dark;
+    @apply bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100;
+    font-family: system-ui, sans-serif;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -2,6 +2,8 @@
   "code": "IAD",
   "name": "Washington Dulles International",
   "city": "Dulles, Virginia",
+  "location": { "lat": 38.9445, "lon": -77.4558 },
+  "locationSource": "The FAA's published airport reference point for IAD (38°56'40\"N, 77°27'21\"W), rounded to four decimal places. Used only to sort airports by distance, not to place anything on the terminal map.",
   "source": "Schematic traced by hand from the airport's published terminal map: metres from the Main Terminal's centre, x east along the terminal, y toward the midfield concourses. Gates are spaced evenly along each concourse; not every number in a range may be in use. Not surveyed; to be replaced by an OpenStreetMap (ODbL) import.",
   "trainSource": "AeroTrain ride times are estimates: about 2 minutes on the train plus an average wait, rounded up to whole minutes. Not measured.",
   "osmBounds": [38.935, -77.48, 38.97, -77.43],
