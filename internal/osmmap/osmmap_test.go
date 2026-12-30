@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/save-the-world-org/travel-goggles/internal/airports"
+	"github.com/save-the-world-org/travel-goggles/internal/route"
 )
 
 func iad(t *testing.T) *airports.Airport {
@@ -344,6 +345,137 @@ func TestGetPlaced(t *testing.T) {
 			t.Errorf("B60 at %v, want %v", b60, want)
 		}
 	})
+}
+
+// Checkpoints and stations OpenStreetMap holds are lined up through the gates' fit and placed at the candidate nearest
+// their schematic spot; one it lacks, or holds more than 150 m off, keeps its schematic spot with a warning naming it.
+func TestGetPlacesCheckpointsAndStations(t *testing.T) {
+	a := iad(t)
+	gates := []string{"A6", "A20", "C10", "C20", "D5", "D20", "B41"}
+	b := a.OSMBounds
+	lat0, lon0 := (b[0]+b[2])/2, (b[1]+b[3])/2
+	turn := similarity{c: math.Cos(0.44) * 1.25, s: math.Sin(0.44) * 1.25, tx: 35, ty: -60}
+	geo := func(p airports.Point) map[string]float64 {
+		lat, lon := unproject(turn.apply(p), lat0, lon0)
+		return map[string]float64{"lat": lat, "lon": lon}
+	}
+	off := func(id string, d airports.Point) airports.Point {
+		at := a.Node(id).At
+		return airports.Point{at[0] + d[0], at[1] + d[1]}
+	}
+	node := func(p airports.Point, tags map[string]string) map[string]any {
+		ll := geo(p)
+		return map[string]any{"type": "node", "lat": ll["lat"], "lon": ll["lon"], "tags": tags}
+	}
+	// The Main Terminal station is a closed way, a 20 m square around its spot; its middle is the spot.
+	mt := off("st-mt", airports.Point{6, 14})
+	var square []map[string]float64
+	for _, d := range []airports.Point{{-10, -10}, {10, -10}, {10, 10}, {-10, 10}, {-10, -10}} {
+		square = append(square, geo(airports.Point{mt[0] + d[0], mt[1] + d[1]}))
+	}
+	want := map[string]airports.Point{
+		"sec-east": off("sec-east", airports.Point{18, -12}),
+		"st-mt":    mt,
+		"st-b":     off("st-b", airports.Point{-9, 16}),
+	}
+	extra := []map[string]any{
+		node(want["sec-east"], map[string]string{"name": "East Security Checkpoint"}),
+		{"type": "way", "tags": map[string]string{"railway": "station", "name": "AeroTrain Main Terminal"}, "geometry": square},
+		// A second Main Terminal station 300 m off loses to the nearer one.
+		node(off("st-mt", airports.Point{300, 0}), map[string]string{"railway": "station", "name": "Main Terminal Parking"}),
+		node(want["st-b"], map[string]string{"railway": "station", "name": "Concourse B"}),
+		// West security sits 200 m off: kept on the schematic.
+		node(off("sec-west", airports.Point{0, -200}), map[string]string{"name": "West Security"}),
+		// Concourse A's station has the wrong tag; the mezzanine checkpoint and Concourse C's station are missing.
+		node(a.Node("st-a").At, map[string]string{"railway": "halt", "name": "Concourse A"}),
+	}
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.FormValue("data")
+		var body struct {
+			Elements []map[string]any `json:"elements"`
+		}
+		if err := json.Unmarshal(overpassBent(t, a, 1.25, nil, gates...), &body); err != nil {
+			t.Error(err)
+		}
+		body.Elements = append(body.Elements, extra...)
+		_ = json.NewEncoder(w).Encode(body)
+	}))
+	defer srv.Close()
+	var logs bytes.Buffer
+	m, err := New(srv.URL, slog.New(slog.NewJSONHandler(&logs, nil))).Get(context.Background(), a)
+	if err != nil {
+		t.Fatalf("%v; logged %s", err, logs.String())
+	}
+	t.Logf("logged: %s", logs.String())
+	for _, q := range []string{
+		`nw["name"~"East Security",i](38.935,-77.48,38.97,-77.43);`,
+		`nw["railway"="station"]["name"~"Main Terminal",i](38.935,-77.48,38.97,-77.43);`,
+	} {
+		if !strings.Contains(query, q) {
+			t.Errorf("query %s lacks %s", query, q)
+		}
+	}
+
+	if len(m.Places) != len(want) {
+		t.Errorf("placed %v, want %v", m.Places, want)
+	}
+	for id, w := range want {
+		if got, ok := m.Places[id]; !ok || !near(got, w, 0.01) {
+			t.Errorf("%s placed at %v (%v), want %v", id, got, ok, w)
+		}
+		if got := m.WithPlaces.Node(id).At; got != m.Places[id] {
+			t.Errorf("airport with places has %s at %v, want %v", id, got, m.Places[id])
+		}
+		if got := m.Airport.Node(id).At; got != a.Node(id).At {
+			t.Errorf("gate-only airport moved %s to %v", id, got)
+		}
+	}
+	for _, id := range []string{"sec-west", "sec-ab", "st-a", "st-c", "mt-hub", "ab-hub"} {
+		if got := m.WithPlaces.Node(id).At; got != a.Node(id).At {
+			t.Errorf("%s at %v, want its schematic spot %v", id, got, a.Node(id).At)
+		}
+	}
+	if m.WithPlaces.Node("gate-b41").At != m.Placed["gate-b41"] {
+		t.Errorf("airport with places lost the placed B41")
+	}
+	// The gates' fit is unchanged: the same scale, and the station's way is no outline.
+	if math.Abs(m.MetresPer-1.25) > 1e-6 || m.WithPlaces.MetresPer() != m.MetresPer || len(m.Outlines) != len(a.Outlines) {
+		t.Errorf("metres per map metre %v, %d outlines; want 1.25 and %d", m.MetresPer, len(m.Outlines), len(a.Outlines))
+	}
+	// Where the placed checkpoint sits in the real world is where OpenStreetMap holds it.
+	lat, lon := m.LatLon(m.Places["sec-east"])
+	if real := project(lat, lon, lat0, lon0); !near(real, turn.apply(want["sec-east"]), 1) {
+		t.Errorf("East security at %v m in the real world, OpenStreetMap holds it at %v", real, turn.apply(want["sec-east"]))
+	}
+	l := logs.String()
+	if n := strings.Count(l, "keeping the schematic"); n != 4 {
+		t.Errorf("want 4 warnings, one per place kept on the schematic; logged %s", l)
+	}
+	for _, name := range []string{"Main Terminal security (West)", "A/B security (mezzanine)", "AeroTrain, Concourse A station", "AeroTrain, Concourse C station"} {
+		if !strings.Contains(l, `"place":"`+name+`"`) {
+			t.Errorf("no warning names %s; logged %s", name, l)
+		}
+	}
+	if !strings.Contains(l, "sits 200 m") {
+		t.Errorf("West security's warning does not say how far off it sits; logged %s", l)
+	}
+	if m.Route(false) != m.Airport || m.Route(true) != m.WithPlaces {
+		t.Errorf("Route(false) is not the gate-only airport, or Route(true) not the one with places")
+	}
+
+	// From East security to B41 the walk starts at the placed checkpoint and changes trains at the placed stations.
+	r, err := route.Find(m.WithPlaces, "sec-east", "gate-b41")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Legs) != 3 || !r.Legs[1].Train {
+		t.Fatalf("legs %+v, want walk, train, walk", r.Legs)
+	}
+	walk, ride := r.Legs[0].Path, r.Legs[1].Path
+	if walk[0] != m.Places["sec-east"] || walk[len(walk)-1] != m.Places["st-mt"] || ride[0] != m.Places["st-mt"] || ride[len(ride)-1] != m.Places["st-b"] || r.Legs[2].Path[0] != m.Places["st-b"] {
+		t.Errorf("legs %+v, want them to start at East security %v and change at the stations %v and %v", r.Legs, m.Places["sec-east"], m.Places["st-mt"], m.Places["st-b"])
+	}
 }
 
 // BNE's gates are plain numbers across two terminals 2 km apart: OpenStreetMap's refs match them, the box spans

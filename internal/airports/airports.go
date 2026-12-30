@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -34,7 +35,28 @@ type Node struct {
 	Kind string `json:"kind,omitempty"`
 	Area string `json:"area"`
 	At   Point  `json:"at"`
+	// OSM picks the OpenStreetMap elements that may be this checkpoint or station, or is nil.
+	OSM *OSMMatch `json:"osm,omitempty"`
 }
+
+// OSMMatch matches OpenStreetMap elements: each of Tags, and a name holding Name in any case (any name when empty).
+type OSMMatch struct {
+	Tags map[string]string `json:"tags,omitempty"`
+	Name string            `json:"name,omitempty"`
+}
+
+// Matches answers whether an element with these tags is one the matcher picks.
+func (m *OSMMatch) Matches(tags map[string]string) bool {
+	for k, v := range m.Tags {
+		if tags[k] != v {
+			return false
+		}
+	}
+	return strings.Contains(strings.ToLower(tags["name"]), strings.ToLower(m.Name))
+}
+
+// osmWord is what a matcher's tags and name may hold, so they go into an Overpass query as they are.
+var osmWord = regexp.MustCompile(`^[A-Za-z0-9_: ]+$`)
 
 // Edge joins two nodes. A train edge is a leg on the airport's train with its ride time; any other edge is walked.
 type Edge struct {
@@ -127,18 +149,21 @@ type Airport struct {
 	OSMBounds *[4]float64 `json:"osmBounds,omitempty"`
 	// Anchor places the schematic on the Earth, or is nil where the airport has none; AnchorSource says where it
 	// comes from.
-	Anchor       *Anchor   `json:"anchor,omitempty"`
-	AnchorSource string    `json:"anchorSource,omitempty"`
-	Nodes        []Node    `json:"nodes"`
-	Edges        []Edge    `json:"edges"`
-	GateRows     []gateRow `json:"gateRows"`
+	Anchor       *Anchor `json:"anchor,omitempty"`
+	AnchorSource string  `json:"anchorSource,omitempty"`
+	// OSMPlacesSource says where the nodes' osm matchers come from; a file with matchers needs one.
+	OSMPlacesSource string    `json:"osmPlacesSource,omitempty"`
+	Nodes           []Node    `json:"nodes"`
+	Edges           []Edge    `json:"edges"`
+	GateRows        []gateRow `json:"gateRows"`
 
 	byID      map[string]*Node
 	rows      []gateRow // the gate rows parse laid out, which Placed spaces again
 	metresPer float64   // real metres per map metre; 0 is 1
 }
 
-// Placed answers a copy of the airport with each gate in pos (by node id) moved there, each other gate of a row
+// Placed answers a copy of the airport with each gate, checkpoint and station in pos (by node id) moved there, hubs
+// and row ends left where they are, each other gate of a row
 // spaced by number between the nearest gates of its row that pos holds (or the row's ends), and every length
 // multiplied by metresPer, so that it is in real metres. The airport itself is left as it is.
 func (a *Airport) Placed(pos map[string]Point, metresPer float64) *Airport {
@@ -150,7 +175,7 @@ func (a *Airport) Placed(pos map[string]Point, metresPer float64) *Airport {
 	}
 	p.metresPer = metresPer
 	for id, at := range pos {
-		if n := p.byID[id]; n != nil && n.Kind == KindGate {
+		if n := p.byID[id]; n != nil && n.Kind != "" {
 			n.At = at
 		}
 	}
@@ -315,7 +340,28 @@ func parse(b []byte) (*Airport, error) {
 	}
 	a.byID = map[string]*Node{}
 	for i := range a.Nodes {
-		a.byID[a.Nodes[i].ID] = &a.Nodes[i]
+		n := &a.Nodes[i]
+		a.byID[n.ID] = n
+		if n.OSM == nil {
+			continue
+		}
+		if n.Kind != KindCheckpoint && n.Kind != KindStation {
+			return nil, fmt.Errorf("node %s has an osm matcher but is not a checkpoint or station", n.ID)
+		}
+		if a.OSMPlacesSource == "" {
+			return nil, fmt.Errorf("airport %s has osm matchers but no osmPlacesSource", a.Code)
+		}
+		if n.OSM.Name == "" && len(n.OSM.Tags) == 0 {
+			return nil, fmt.Errorf("node %s osm matcher has neither tags nor a name", n.ID)
+		}
+		if n.OSM.Name != "" && !osmWord.MatchString(n.OSM.Name) {
+			return nil, fmt.Errorf("node %s osm name %q may hold only letters, digits, spaces, _ and colons", n.ID, n.OSM.Name)
+		}
+		for k, v := range n.OSM.Tags {
+			if !osmWord.MatchString(k) || !osmWord.MatchString(v) {
+				return nil, fmt.Errorf("node %s osm tag %q=%q may hold only letters, digits, spaces, _ and colons", n.ID, k, v)
+			}
+		}
 	}
 	for _, r := range a.GateRows {
 		from, to := a.byID[r.From], a.byID[r.To]

@@ -11,16 +11,17 @@
   "osmBoundsSource": "Estimated box around the International and Domestic Terminals, for the OpenStreetMap fetch behind OPEN_MAP.",
   "anchor": { "lat": -27.3945, "lon": 153.1195, "rotationDeg": 0 },
   "anchorSource": "Estimated, not surveyed: the schematic's centre taken as a point midway between the two terminals, read off the published maps, and its y axis as due north. May be a hundred metres or more off; used only to snap a shared phone position to the nearest walkway (START_FROM_HERE).",
+  "osmPlacesSource": "Estimated, not read from OpenStreetMap: each checkpoint's osm matcher guesses a name holding Security, and each Airtrain station's the tag railway=station and a word of its name; the candidate nearest the schematic's spot is taken. A matcher OpenStreetMap does not answer, or one it answers more than 150 m from the schematic's spot, leaves the place where the schematic has it (OPEN_MAP_PLACES).",
   "outlines": [
     { "name": "Domestic Terminal", "points": [[-450, 1500], [-60, 1180], [170, 1180], [170, 1020], [-60, 1020], [-450, 700]] },
     { "name": "International Terminal", "points": [[-380, -870], [20, -1040], [180, -1040], [180, -1160], [20, -1160], [-380, -1330]] }
   ],
   "nodes": [
-    { "id": "sec-dom", "name": "Domestic Terminal security", "kind": "checkpoint", "area": "Domestic Terminal", "at": [60, 1100] },
-    { "id": "sec-intl", "name": "International Terminal security", "kind": "checkpoint", "area": "International Terminal", "at": [130, -1100] },
+    { "id": "sec-dom", "name": "Domestic Terminal security", "kind": "checkpoint", "area": "Domestic Terminal", "at": [60, 1100], "osm": { "name": "Security" } },
+    { "id": "sec-intl", "name": "International Terminal security", "kind": "checkpoint", "area": "International Terminal", "at": [130, -1100], "osm": { "name": "Security" } },
 
-    { "id": "st-dom", "name": "Airtrain, Domestic Terminal", "kind": "station", "area": "Domestic Terminal", "at": [260, 1100] },
-    { "id": "st-intl", "name": "Airtrain, International Terminal", "kind": "station", "area": "International Terminal", "at": [330, -1100] },
+    { "id": "st-dom", "name": "Airtrain, Domestic Terminal", "kind": "station", "area": "Domestic Terminal", "at": [260, 1100], "osm": { "tags": { "railway": "station" }, "name": "Domestic" } },
+    { "id": "st-intl", "name": "Airtrain, International Terminal", "kind": "station", "area": "International Terminal", "at": [330, -1100], "osm": { "tags": { "railway": "station" }, "name": "International" } },
 
     { "id": "dom-hub", "area": "Domestic Terminal", "at": [-100, 1100] },
     { "id": "dom-n", "area": "Domestic Terminal", "at": [-400, 1450] },

@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,7 +55,24 @@ type Map struct {
 	// Airport is the airport with its gates Placed and its lengths in real metres, which the route runs on
 	// (OPEN_MAP_ROUTE), or nil when fewer than minGates gates could be placed.
 	Airport *airports.Airport
-	dropped []string // the gates left out of Placed for sitting too far off, logged with the fetch
+	// Places is where OpenStreetMap puts each checkpoint and station its osm matcher finds, by node id, lined up by
+	// the gates' fit: the candidate nearest the schematic spot, left out when none is within maxMoved. WithPlaces is
+	// Airport with them placed too (OPEN_MAP_PLACES), or nil when Airport is.
+	Places     map[string]airports.Point
+	WithPlaces *airports.Airport
+	dropped    []string   // the gates left out of Placed for sitting too far off, logged with the fetch
+	unplaced   []unplaced // the checkpoints and stations left out of Places, logged with the fetch
+}
+
+type unplaced struct{ name, why string }
+
+// Route answers the airport the route runs on once the map lines up: WithPlaces when places is on and there is one,
+// else Airport, which may be nil.
+func (m *Map) Route(places bool) *airports.Airport {
+	if places && m.WithPlaces != nil {
+		return m.WithPlaces
+	}
+	return m.Airport
 }
 
 // Source fetches and caches airports' maps. It is safe for concurrent use.
@@ -103,6 +122,12 @@ func (s *Source) Get(ctx context.Context, a *airports.Airport) (*Map, error) {
 		for _, g := range m.dropped {
 			s.log.Warn("open map: gate sits too far from the schematic's, not placing it", "airport", a.Code, "gate", g, "maxMetres", maxMoved)
 		}
+		if m.WithPlaces != nil {
+			s.log.Info("open map: placed checkpoints and stations", "airport", a.Code, "placed", len(m.Places))
+			for _, u := range m.unplaced {
+				s.log.Warn("open map: keeping the schematic's spot", "airport", a.Code, "place", u.name, "why", u.why)
+			}
+		}
 	}
 	s.cache[a.Code] = entry{m, err, s.now()}
 	return m, err
@@ -125,7 +150,7 @@ func (s *Source) fetch(ctx context.Context, a *airports.Airport) (*Map, error) {
 	}
 	b := a.OSMBounds
 	box := fmt.Sprintf("%g,%g,%g,%g", b[0], b[1], b[2], b[3])
-	q := fmt.Sprintf(`[out:json][timeout:10];(way["aeroway"="terminal"](%[1]s);way["building"="terminal"](%[1]s);node["aeroway"="gate"]["ref"](%[1]s););out geom;`, box)
+	q := fmt.Sprintf(`[out:json][timeout:10];(way["aeroway"="terminal"](%[1]s);way["building"="terminal"](%[1]s);node["aeroway"="gate"]["ref"](%[1]s);%[2]s);out geom;`, box, placesQuery(a, box))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, strings.NewReader(url.Values{"data": {q}}.Encode()))
 	if err != nil {
 		return nil, err
@@ -147,6 +172,88 @@ func (s *Source) fetch(ctx context.Context, a *airports.Airport) (*Map, error) {
 		return nil, fmt.Errorf("overpass answer: %w", err)
 	}
 	return build(a, body.Elements)
+}
+
+// placesQuery answers the Overpass statements asking for the nodes and ways the airport's osm matchers pick, each
+// once. parse keeps the matchers' tags and names to letters, digits, spaces, _ and :, so they need no quoting.
+func placesQuery(a *airports.Airport, box string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range a.Nodes {
+		if n.OSM == nil {
+			continue
+		}
+		keys := make([]string, 0, len(n.OSM.Tags))
+		for k := range n.OSM.Tags {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		var q strings.Builder
+		q.WriteString("nw")
+		for _, k := range keys {
+			fmt.Fprintf(&q, `["%s"="%s"]`, k, n.OSM.Tags[k])
+		}
+		if n.OSM.Name != "" {
+			fmt.Fprintf(&q, `["name"~"%s",i]`, n.OSM.Name)
+		}
+		fmt.Fprintf(&q, "(%s);", box)
+		if s := q.String(); !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "")
+}
+
+// at answers where an element sits: a node's point, or the middle of a way's points.
+func (e element) at() (lat, lon float64, ok bool) {
+	if e.Type == "node" {
+		return e.Lat, e.Lon, true
+	}
+	g := e.Geometry
+	// A closed way repeats its first point.
+	if len(g) > 1 && g[0] == g[len(g)-1] {
+		g = g[:len(g)-1]
+	}
+	if e.Type != "way" || len(g) == 0 {
+		return 0, 0, false
+	}
+	for _, p := range g {
+		lat, lon = lat+p.Lat/float64(len(g)), lon+p.Lon/float64(len(g))
+	}
+	return lat, lon, true
+}
+
+// places lines up the elements the airport's osm matchers pick through t, and answers each checkpoint and station
+// at its candidate nearest the schematic spot, with those it leaves out and why.
+func places(a *airports.Airport, els []element, t similarity, lat0, lon0 float64) (map[string]airports.Point, []unplaced) {
+	out := map[string]airports.Point{}
+	var left []unplaced
+	for _, n := range a.Nodes {
+		if n.OSM == nil {
+			continue
+		}
+		best, d := airports.Point{}, math.Inf(1)
+		for _, e := range els {
+			lat, lon, ok := e.at()
+			if !ok || !n.OSM.Matches(e.Tags) {
+				continue
+			}
+			q := t.apply(project(lat, lon, lat0, lon0))
+			if dq := math.Hypot(q[0]-n.At[0], q[1]-n.At[1]); dq < d {
+				best, d = q, dq
+			}
+		}
+		switch {
+		case math.IsInf(d, 1):
+			left = append(left, unplaced{n.Name, "openstreetmap has none matching"})
+		case d > maxMoved:
+			left = append(left, unplaced{n.Name, fmt.Sprintf("the nearest match sits %.0f m from the schematic's, over %.0f m", d, maxMoved)})
+		default:
+			out[n.ID] = best
+		}
+	}
+	return out, left
 }
 
 // build projects the elements to metres, fits them to the schematic by the gates both name, and simplifies them.
@@ -184,7 +291,9 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 	m := &Map{LatLon: func(p airports.Point) (float64, float64) { return unproject(t.invert(p), lat0, lon0) }}
 	total := 0
 	for _, e := range els {
-		if e.Type != "way" || len(e.Geometry) < 4 {
+		// The places' ways come in the same answer; only terminals are outlines.
+		terminal := e.Tags["aeroway"] == "terminal" || e.Tags["building"] == "terminal"
+		if e.Type != "way" || !terminal || len(e.Geometry) < 4 {
 			continue
 		}
 		pts := make([]airports.Point, len(e.Geometry))
@@ -228,6 +337,11 @@ func build(a *airports.Airport, els []element) (*Map, error) {
 	}
 	if len(m.Placed) >= minGates {
 		m.Airport = a.Placed(m.Placed, m.MetresPer)
+		// The fit stays the gates' alone, so placing checkpoints and stations moves no outline or gate.
+		m.Places, m.unplaced = places(a, els, t, lat0, lon0)
+		all := maps.Clone(m.Placed)
+		maps.Copy(all, m.Places)
+		m.WithPlaces = a.Placed(all, m.MetresPer)
 	}
 	return m, nil
 }

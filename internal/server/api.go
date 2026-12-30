@@ -81,6 +81,9 @@ type Features struct {
 	DFWDirections bool `json:"-"`
 	// BNEDirections serves BNE (BNE_DIRECTIONS), dropped by the binary while off in the same way.
 	BNEDirections bool `json:"-"`
+	// OpenMapPlaces runs the route on the checkpoints and stations where OpenStreetMap puts them too
+	// (OPEN_MAP_PLACES, with OPEN_MAP_ROUTE). The UI does not branch on it.
+	OpenMapPlaces bool `json:"-"`
 }
 
 type featuresOutput struct{ Body Features }
@@ -199,8 +202,8 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 			if m, err := maps.Get(ctx, a); err == nil {
 				out.Body.Outlines, out.Body.MapGates = m.Outlines, m.Gates
 				out.Body.MapSource, out.Body.MapCredit = "openstreetmap", osmmap.Credit
-				if f.OpenMapRoute && m.Airport != nil {
-					places = m.Airport
+				if p := m.Route(f.OpenMapPlaces); f.OpenMapRoute && p != nil {
+					places = p
 				}
 			}
 		}
@@ -256,8 +259,8 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 				return nil, huma.Error404NotFound(fmt.Sprintf("place %s is not known at %s; GET /v1/airports/%s lists the places", id, a.Code, a.Code))
 			}
 		}
-		// With the real map lined up the route runs through the gates where OpenStreetMap puts them, in real metres;
-		// otherwise on the schematic. osmmap logs why a map cannot be had.
+		// With the real map lined up the route runs through the gates where OpenStreetMap puts them (and its
+		// checkpoints and stations, with OPEN_MAP_PLACES), in real metres; otherwise on the schematic. osmmap logs why a map cannot be had.
 		var m *osmmap.Map
 		if f.OpenMap && maps != nil && (f.OpenMapRoute || f.TurnByLocation) {
 			if got, err := maps.Get(ctx, a); err == nil {
@@ -265,8 +268,8 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 			}
 		}
 		placement := "schematic"
-		if f.OpenMapRoute && m != nil && m.Airport != nil {
-			a, placement = m.Airport, "openstreetmap"
+		if f.OpenMapRoute && m != nil && m.Route(f.OpenMapPlaces) != nil {
+			a, placement = m.Route(f.OpenMapPlaces), "openstreetmap"
 		}
 		var r *route.Route
 		if fromHere {

@@ -96,7 +96,13 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   airport `Placed` with its gates where OpenStreetMap puts them (unplaced row gates spaced by number; one over 150 m
   from its schematic spot dropped with a log line) and its lengths and turns in real metres (`MetresPer`, the fit's
   scale). The route answers `placement`, which the directions footnote reads. Checkpoints, stations and hubs keep
-  their schematic spots. Retire by 2027-09-30, two weeks after it is on in production.
+  their schematic spots unless `OPEN_MAP_PLACES` is on. Retire by 2027-09-30, two weeks after it is on in production.
+- `OPEN_MAP_PLACES` (on only with `OPEN_MAP_ROUTE` and `OPEN_MAP`): the route runs on `osmmap.Map.WithPlaces`, which
+  also has each checkpoint and station where OpenStreetMap puts it: elements picked by the node's `osm` matcher (tags
+  and a word of the name, estimated, `osmPlacesSource`), lined up by the gates' fit (which they never join), the one
+  nearest the schematic spot within 150 m. A place without one keeps its schematic spot, with a warning naming it.
+  Hubs and row ends stay schematic; response shapes are unchanged and it is not in `GET /v1/features`. Retire by
+  2027-09-30, with `OPEN_MAP_ROUTE`, two weeks after it is on in production.
 
 ## Likes and dislikes
 
