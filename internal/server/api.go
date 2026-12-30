@@ -87,6 +87,10 @@ type Features struct {
 	// OpenMapCorridors walks the route along OpenStreetMap's indoor corridors where they fit (OPEN_MAP_CORRIDORS,
 	// with OPEN_MAP_PLACES). The UI does not branch on it.
 	OpenMapCorridors bool `json:"-"`
+	// StartOnCorridors places the shared position by the real map's gate fit and snaps it along the corridors, so a
+	// route from where you are starts on them (START_ON_CORRIDORS, with START_FROM_HERE and OPEN_MAP_CORRIDORS). The
+	// UI does not branch on it.
+	StartOnCorridors bool `json:"-"`
 }
 
 type featuresOutput struct{ Body Features }
@@ -153,6 +157,31 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 			return a, nil
 		}
 		return nil, huma.Error404NotFound(fmt.Sprintf("airport %s is not covered; GET /v1/airports lists those that are", code))
+	}
+
+	// onMap answers the airport a route at a runs on, the real map when it could be had, and the route's placement.
+	// With the real map lined up the route runs through the gates where OpenStreetMap puts them (and its checkpoints
+	// and stations, with OPEN_MAP_PLACES, and along its corridors, with OPEN_MAP_CORRIDORS), in real metres; otherwise
+	// on the schematic. osmmap logs why a map cannot be had.
+	onMap := func(ctx context.Context, a *airports.Airport) (*airports.Airport, *osmmap.Map, string) {
+		var m *osmmap.Map
+		if f.OpenMap && maps != nil && (f.OpenMapRoute || f.TurnByLocation) {
+			if got, err := maps.Get(ctx, a); err == nil {
+				m = got
+			}
+		}
+		if f.OpenMapRoute && m != nil && m.Route(f.OpenMapPlaces, f.OpenMapCorridors) != nil {
+			return m.Route(f.OpenMapPlaces, f.OpenMapCorridors), m, "openstreetmap"
+		}
+		return a, m, "schematic"
+	}
+	// alongOn answers how to place a shared position on the lined-up map m, by its gate fit, when START_ON_CORRIDORS
+	// is on; nil keeps the airport's estimated anchor and the straight walkways.
+	alongOn := func(m *osmmap.Map, placement string) func(lat, lon float64) airports.Point {
+		if !f.StartOnCorridors || !f.OpenMapCorridors || placement != "openstreetmap" || m == nil {
+			return nil
+		}
+		return m.ToMap
 	}
 
 	huma.Register(api, huma.Operation{
@@ -262,22 +291,10 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 				return nil, huma.Error404NotFound(fmt.Sprintf("place %s is not known at %s; GET /v1/airports/%s lists the places", id, a.Code, a.Code))
 			}
 		}
-		// With the real map lined up the route runs through the gates where OpenStreetMap puts them (and its
-		// checkpoints and stations, with OPEN_MAP_PLACES, and along its corridors, with OPEN_MAP_CORRIDORS), in real
-		// metres; otherwise on the schematic. osmmap logs why a map cannot be had.
-		var m *osmmap.Map
-		if f.OpenMap && maps != nil && (f.OpenMapRoute || f.TurnByLocation) {
-			if got, err := maps.Get(ctx, a); err == nil {
-				m = got
-			}
-		}
-		placement := "schematic"
-		if f.OpenMapRoute && m != nil && m.Route(f.OpenMapPlaces, f.OpenMapCorridors) != nil {
-			a, placement = m.Route(f.OpenMapPlaces, f.OpenMapCorridors), "openstreetmap"
-		}
+		a, m, placement := onMap(ctx, a)
 		var r *route.Route
 		if fromHere {
-			s, herr := snapHere(store, a, in.Token)
+			s, herr := snapHere(store, a, in.Token, alongOn(m, placement))
 			if herr != nil {
 				return nil, herr
 			}
@@ -313,7 +330,14 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 		if err != nil {
 			return nil, err
 		}
-		s, err := snapHere(store, a, in.Token)
+		// With START_ON_CORRIDORS the point answered is the one the route from here starts at, on the route's map.
+		var toMap func(lat, lon float64) airports.Point
+		if f.StartOnCorridors {
+			if on, m, placement := onMap(ctx, a); alongOn(m, placement) != nil {
+				a, toMap = on, alongOn(m, placement)
+			}
+		}
+		s, err := snapHere(store, a, in.Token, toMap)
 		if err != nil {
 			return nil, err
 		}

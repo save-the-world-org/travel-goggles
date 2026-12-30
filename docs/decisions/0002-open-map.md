@@ -44,6 +44,11 @@ levels never join. Each walking edge then follows the shortest walkway path betw
 30 m from a walkway, or whose walkway path is over 2.5 times its straight length, stays straight, named in one log line
 per fetch. The schematic's graph, its train legs and `via` names stay; we chose bending its edges over routing on
 OpenStreetMap's corridor graph alone, which loses them where the mapping is incomplete. Starting from where the
-traveler stands still snaps to the straight edges. An import
+traveler stands snaps to the straight edges, on a position placed by the airport's estimated anchor, unless
+`START_ON_CORRIDORS` is on too: then the shared position is placed by the same gate fit (`Map.ToMap`, the inverse of
+`LatLon`), since the anchor can be tens of metres off, more than a corridor's width, and snaps onto the nearest point
+of an edge's corridor polyline within 100 real metres; the split edge walks its polyline on either side. We kept the
+schematic's edges for the start too, rather than snapping onto OpenStreetMap's raw walkway graph, which would need a
+second search and strand a start on a corridor that joins no edge. An import
 subcommand that bakes a snapshot into the binary, as decision 1 planned, can replace the fetch once a build can reach
 OpenStreetMap.

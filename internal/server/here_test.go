@@ -3,7 +3,10 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -109,6 +112,101 @@ func TestRouteFromHereStartsOnTheWalkway(t *testing.T) {
 	}
 	if feet-r.WalkFeet > 1 || r.WalkFeet-feet > 1 {
 		t.Fatalf("turns add up to %.1f ft, route walks %.1f ft", feet, r.WalkFeet)
+	}
+}
+
+// With START_ON_CORRIDORS and the map lined up, the shared position is placed by the map's gate fit, not the estimated
+// anchor, and snaps onto the corridor; here and the route from here agree, and the first turn is the corridor's.
+func TestStartOnCorridors(t *testing.T) {
+	east := airports.Point{125, -12}
+	fm := fakeMap{n: 100,
+		placed: map[string]airports.Point{"gate-b30": {-230, 640}, "gate-b41": {-330, 650}, "gate-c5": {900, 1500}},
+		places: map[string]airports.Point{"sec-east": east, "st-mt": {6, 84}, "st-b": {-309, 656}},
+		corridors: map[[2]string][]airports.Point{
+			{"sec-east", "mt-hub"}: {east, {125, 35}, {0, 35}},
+		}}
+	on := Features{OpenMap: true, OpenMapRoute: true, OpenMapPlaces: true, OpenMapCorridors: true,
+		PhoneLocation: true, StartFromHere: true, StartOnCorridors: true}
+	// 4 map metres (5 real) east of the corridor's first segment, by the fake map's fit.
+	onCorridor := `{"lat":38.95001,"lon":-77.449871,"accuracy":10}`
+	h := handlerOpts(t, Options{Features: on, OpenMap: fm})
+	p := pair(t, h)
+	do(t, h, http.MethodPut, "/v1/pairings/"+p.Code+"/position", onCorridor, nil)
+	tok := map[string]string{"X-Pairing-Token": p.Token}
+
+	status, body := do(t, h, http.MethodGet, "/v1/airports/IAD/here", "", tok)
+	t.Logf("GET /here: %d %s", status, body)
+	var here Here
+	if err := json.Unmarshal([]byte(body), &here); err != nil || status != http.StatusOK {
+		t.Fatalf("GET /here: %d %s", status, body)
+	}
+	if math.Hypot(here.At[0]-125, here.At[1]-10) > 0.01 || here.WalkwayMetres != 5 {
+		t.Fatalf("here %+v, want (125, 10) on the corridor, 5 m off", here)
+	}
+	status, body = do(t, h, http.MethodGet, "/v1/airports/IAD/route?from=here&to=gate-b41", "", tok)
+	t.Logf("GET /route?from=here: %d %s", status, body)
+	var r route.Route
+	if err := json.Unmarshal([]byte(body), &r); err != nil || status != http.StatusOK {
+		t.Fatalf("route from here: %d %s", status, body)
+	}
+	if want := []airports.Point{here.At, {125, 35}, {0, 35}}; len(r.Legs[0].Path) < 3 || fmt.Sprint(r.Legs[0].Path[:3]) != fmt.Sprint(want) {
+		t.Fatalf("first leg %v, want it to start %v", r.Legs[0].Path, want)
+	}
+	if tn := r.Turns[0]; tn.Direction != route.TurnLeft || tn.At != (airports.Point{125, 35}) || math.Abs(tn.Metres-25*1.25) > 0.01 {
+		t.Fatalf("first turn %+v, want left at the corridor's corner after 31.25 m", tn)
+	}
+	if r.Placement != "openstreetmap" {
+		t.Fatalf("placement %q", r.Placement)
+	}
+}
+
+// With START_ON_CORRIDORS on but OPEN_MAP_CORRIDORS off, or no map lined up, here and the route from here answer
+// byte for byte as they do with it off; with it off they are the answers TestStartFromHere pins.
+func TestStartOnCorridorsOff(t *testing.T) {
+	fm := fakeMap{n: 100,
+		placed: map[string]airports.Point{"gate-b30": {-230, 640}, "gate-b41": {-330, 650}, "gate-c5": {900, 1500}},
+		places: map[string]airports.Point{"sec-east": {125, -12}, "st-mt": {6, 84}, "st-b": {-309, 656}},
+		corridors: map[[2]string][]airports.Point{
+			{"sec-east", "mt-hub"}: {{125, -12}, {125, 35}, {0, 35}},
+		}}
+	all := Features{OpenMap: true, OpenMapRoute: true, OpenMapPlaces: true, OpenMapCorridors: true,
+		PhoneLocation: true, StartFromHere: true}
+	noCorridors := all
+	noCorridors.OpenMapCorridors = false
+	answers := func(f Features, m OpenMap, position string) []string {
+		h := handlerOpts(t, Options{Features: f, OpenMap: m})
+		p := pair(t, h)
+		do(t, h, http.MethodPut, "/v1/pairings/"+p.Code+"/position", position, nil)
+		tok := map[string]string{"X-Pairing-Token": p.Token}
+		var out []string
+		for _, path := range []string{"/v1/airports/IAD/here", "/v1/airports/IAD/route?from=here&to=gate-b41"} {
+			status, body := do(t, h, http.MethodGet, path, "", tok)
+			out = append(out, fmt.Sprint(status, " ", body))
+		}
+		return out
+	}
+	with := func(f Features) Features { f.StartOnCorridors = true; return f }
+	for _, tt := range []struct {
+		name string
+		f    Features
+		m    OpenMap
+	}{
+		{"OPEN_MAP_CORRIDORS off", noCorridors, fm},
+		{"the map does not line up", all, fakeMap{n: 100}},
+		{"the map cannot be had", all, fakeMap{err: errors.New("down")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, position := range []string{mainTerminal, `{"lat":38.95001,"lon":-77.449871,"accuracy":10}`} {
+				want := answers(tt.f, tt.m, position)
+				got := answers(with(tt.f), tt.m, position)
+				if fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Fatalf("at %s:\n got %v\nwant %v", position, got, want)
+				}
+				if position == mainTerminal && !strings.HasPrefix(want[0], "200 ") {
+					t.Fatalf("GET /here = %s, want 200", want[0])
+				}
+			}
+		})
 	}
 }
 

@@ -13,7 +13,8 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
   walking edges bent along OpenStreetMap's indoor walkways.
 - `internal/pairing`: the in-memory relay of a phone's position to the glasses it is paired with.
 - `internal/route`: the quickest route (Dijkstra by walking time at 1.3 m/s plus train ride time) and its steps;
-  `Snap` moves a point onto the nearest walking edge (never the train, at most 100 m) and `FindFrom` routes from it.
+  `Snap` moves a point onto the nearest walking edge (never the train, at most 100 m), `SnapAlong` onto the nearest
+  point of an edge's corridor path (at most 100 real metres), and `FindFrom` routes from either.
 - `internal/server`: the huma API on `net/http`'s ServeMux, `/metrics`, request logs, and the embedded UI at `/`.
 - `web/`: the glasses' UI, React and TypeScript (strict) on `preact/compat`, Vite, Tailwind (tokens in
   `src/index.css`), TanStack Query, and a client generated from `openapi.yaml` (`src/api/schema.d.ts`).
@@ -109,9 +110,16 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
   (`internal/osmmap/corridors.go`, lined up by the gates' fit, joined at shared nodes): `Airport.Path` is the edge's
   polyline, which `Length`, the search, the legs' `path` and the turns use. An edge with an end over 30 m from a
   walkway, or a walkway path over 2.5 times its straight length, stays straight, named in one log line per fetch; with
-  no walkways at all the route is `WithPlaces`'s. `FindFrom`'s split edge walks straight. Response shapes are
+  no walkways at all the route is `WithPlaces`'s. `FindFrom`'s split edge walks straight unless `START_ON_CORRIDORS` is on. Response shapes are
   unchanged and it is not in `GET /v1/features`. Retire by 2027-09-30, with `OPEN_MAP_ROUTE`, two weeks after it is on
   in production.
+- `START_ON_CORRIDORS` (on only with `START_FROM_HERE`, `PHONE_LOCATION`, `OPEN_MAP_CORRIDORS`, `OPEN_MAP_PLACES`,
+  `OPEN_MAP_ROUTE` and `OPEN_MAP`): with the real map lined up, the shared position is placed by the gates' fit
+  (`osmmap.Map.ToMap`) instead of the airport's estimated anchor, and `route.SnapAlong` snaps it onto the nearest point
+  of an edge's `Path`, its corridor where it has one, measuring the 100 m reach in real metres; `FindFrom` splits that
+  polyline at the point, so the first leg walks the corridor. `GET /here` answers on the route's airport, so it and
+  `route?from=here` agree. Off, or with the map not lined up, both answer as before. Response shapes are unchanged and
+  it is not in `GET /v1/features`. Retire by 2027-09-30, with `OPEN_MAP_ROUTE`, two weeks after it is on in production.
 
 ## Likes and dislikes
 

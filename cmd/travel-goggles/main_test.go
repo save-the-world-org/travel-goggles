@@ -465,6 +465,39 @@ func TestFeaturesOpenMapCorridors(t *testing.T) {
 	}
 }
 
+func TestFeaturesStartOnCorridors(t *testing.T) {
+	all := []string{"START_ON_CORRIDORS", "START_FROM_HERE", "PHONE_LOCATION", "OPEN_MAP_CORRIDORS", "OPEN_MAP_PLACES", "OPEN_MAP_ROUTE", "OPEN_MAP"}
+	tests := []struct {
+		name string
+		off  string // the one variable left unset, or none
+		want bool
+	}{{"all on", "", true}}
+	for _, v := range all {
+		tests = append(tests, struct {
+			name string
+			off  string
+			want bool
+		}{"without " + v, v, false})
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := map[string]string{}
+			for _, v := range all {
+				if v != tt.off {
+					env[v] = "true"
+				}
+			}
+			got := features(func(k string) string { return env[k] })
+			if got.StartOnCorridors != tt.want {
+				t.Fatalf("env %v: StartOnCorridors = %v, want %v", env, got.StartOnCorridors, tt.want)
+			}
+		})
+	}
+	if got := features(func(string) string { return "" }); got.StartOnCorridors {
+		t.Fatal("START_ON_CORRIDORS is on with nothing set")
+	}
+}
+
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := run([]string{"bogus"}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {

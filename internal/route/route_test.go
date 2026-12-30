@@ -215,6 +215,132 @@ func TestFindFromMeasuresFromTheSnappedPoint(t *testing.T) {
 	}
 }
 
+// corridorStart is IAD on a map of 1.25 real metres to its metre with the walkway from East security to the Main
+// Terminal hub along a corridor that jogs east, runs north and turns west (START_ON_CORRIDORS).
+func corridorStart(t *testing.T) *airports.Airport {
+	return iad(t).Placed(nil, 1.25).WithPaths(map[[2]string][]airports.Point{
+		{"sec-east", "mt-hub"}: {{110, 0}, {120, 10}, {120, 35}, {0, 35}},
+	})
+}
+
+func TestSnapAlongPath(t *testing.T) {
+	a := corridorStart(t)
+	jog := math.Hypot(10, 10)
+	tests := []struct {
+		name     string
+		p        airports.Point
+		ok       bool
+		at       airports.Point
+		metres   float64 // real metres
+		edge     string
+		seg      int
+		fraction float64
+	}{
+		// 4 map metres east of the corridor's middle segment; the straight line from East security to the hub would
+		// put it at about (100, 3).
+		{"5 m off the corridor's middle segment", airports.Point{124, 20}, true, airports.Point{120, 20}, 5, "sec-east-mt-hub", 1, (jog + 10) / (jog + 25 + 120)},
+		{"past the corridor's corner", airports.Point{60, 38}, true, airports.Point{60, 35}, 3.75, "sec-east-mt-hub", 2, (jog + 25 + 60) / (jog + 25 + 120)},
+		// 40 map metres off Concourse B's walkway, which has no corridor: its straight line.
+		{"off a walkway without a corridor", airports.Point{-500, 640}, true, airports.Point{-500, 600}, 50, "", 0, -1},
+		// 90 map metres off the end of Concourse D is 112.5 real metres: out of reach.
+		{"112.5 real metres off the end of Concourse D", airports.Point{590, 1150}, false, airports.Point{}, 0, "", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, ok := SnapAlong(a, tt.p)
+			if ok != tt.ok {
+				t.Fatalf("SnapAlong(%v) = %+v %v, want ok %v", tt.p, s, ok, tt.ok)
+			}
+			if !ok {
+				return
+			}
+			if math.Hypot(s.At[0]-tt.at[0], s.At[1]-tt.at[1]) > 0.01 || math.Abs(s.Metres-tt.metres) > 0.01 || s.Seg != tt.seg {
+				t.Fatalf("SnapAlong(%v) = %+v, want at %v on segment %d, %.2f m off", tt.p, s, tt.at, tt.seg, tt.metres)
+			}
+			if got := s.Edge.From + "-" + s.Edge.To; tt.edge != "" && got != tt.edge {
+				t.Fatalf("snapped onto %s, want %s", got, tt.edge)
+			}
+			if tt.fraction >= 0 && math.Abs(s.Fraction-tt.fraction) > 1e-9 {
+				t.Fatalf("fraction %v, want %v", s.Fraction, tt.fraction)
+			}
+		})
+	}
+	// Snap, as with the flag off, keeps the straight line and map metres.
+	if s, ok := Snap(a, airports.Point{124, 20}); !ok || s.Path != nil || math.Hypot(s.At[0]-120, s.At[1]-20) < 1 {
+		t.Errorf("Snap = %+v %v, want the straight line's point", s, ok)
+	}
+	if _, ok := Snap(a, airports.Point{590, 1150}); !ok {
+		t.Error("Snap 90 map metres off: want ok, as today")
+	}
+}
+
+func TestFindFromAlongPath(t *testing.T) {
+	a := corridorStart(t)
+	s, ok := SnapAlong(a, airports.Point{124, 20})
+	if !ok {
+		t.Fatal("no snap")
+	}
+	b41 := airports.Point{-300 - 350.0/39, 600}
+	tests := []struct {
+		name, to  string
+		path      []airports.Point // the first leg's
+		walk      float64          // real metres
+		first     string
+		firstAt   airports.Point
+		firstRun  float64
+		turnsSeen int
+	}{
+		// 15 + 120 map metres of corridor to the hub, 35 on to the station, then 40 + 350/39 from Concourse B's
+		// station to B41: (135 + 35 + 40 + 350/39) × 1.25.
+		{"to B41", "gate-b41", []airports.Point{{120, 20}, {120, 35}, {0, 35}, {0, 70}}, (135 + 35 + 40 + 350.0/39) * 1.25, "left", airports.Point{120, 35}, 15 * 1.25, 5},
+		// Back down the corridor, round the jog, to East security: (10 + √200) × 1.25.
+		{"to East security", "sec-east", []airports.Point{{120, 20}, {120, 10}, {110, 0}}, (10 + math.Hypot(10, 10)) * 1.25, "straight", airports.Point{}, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := FindFrom(a, s, tt.to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fmt.Sprint(r.Legs[0].Path) != fmt.Sprint(tt.path) {
+				t.Errorf("first leg %v, want %v", r.Legs[0].Path, tt.path)
+			}
+			if math.Abs(r.WalkMetres-tt.walk) > 0.1 {
+				t.Errorf("walkMetres = %.3f, want %.3f", r.WalkMetres, tt.walk)
+			}
+			var feet float64
+			for _, tn := range r.Turns {
+				feet += tn.Feet
+			}
+			if math.Abs(feet-r.WalkFeet) > 0.01 {
+				t.Errorf("turns add up to %.3f ft, route walks %.3f ft", feet, r.WalkFeet)
+			}
+			if tt.turnsSeen == 0 {
+				return
+			}
+			if tn := r.Turns[0]; tn.Direction != tt.first || tn.At != tt.firstAt || math.Abs(tn.Metres-tt.firstRun) > 0.1 {
+				t.Errorf("first turn %+v, want %s at %v after %.2f m", tn, tt.first, tt.firstAt, tt.firstRun)
+			}
+			if len(r.Turns) != tt.turnsSeen || r.Turns[len(r.Turns)-1].At != b41 {
+				t.Errorf("turns %+v, want %d ending at B41", r.Turns, tt.turnsSeen)
+			}
+		})
+	}
+
+	// A walkway without a corridor splits straight, as Snap's does.
+	s, ok = SnapAlong(a, airports.Point{-500, 640})
+	if !ok {
+		t.Fatal("no snap")
+	}
+	r, err := FindFrom(a, s, "gate-b41")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := r.Legs[0].Path; len(p) < 2 || p[0] != s.At || a.Node(s.Edge.From).At != p[1] && a.Node(s.Edge.To).At != p[1] {
+		t.Errorf("first leg %v, want straight from %v to an end of %+v", p, s.At, s.Edge)
+	}
+}
+
 // On the schematic the route to B41 keeps today's figures; on an airport Placed by OpenStreetMap, where Concourse
 // B's gates sit off the schematic's line and the map is 1.25 real metres to its metre, the walk runs through the
 // moved gates and measures their path in real metres.

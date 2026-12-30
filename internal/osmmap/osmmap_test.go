@@ -249,6 +249,10 @@ func TestGet(t *testing.T) {
 				if d := project(lat, lon, lat0, lon0); !near(d, turn.apply(g.At), 0.5) {
 					t.Errorf("gate %s at %v,%v: %v m, want about %v", ref, lat, lon, d, turn.apply(g.At))
 				}
+				// ToMap undoes LatLon: the position comes back to the same schematic point within 0.01 m.
+				if back := m.ToMap(lat, lon); !near(back, g.At, 0.01) {
+					t.Errorf("gate %s: ToMap(LatLon) = %v, want %v", ref, back, g.At)
+				}
 			}
 			// Served from memory for a day, then fetched again.
 			now = now.Add(23 * time.Hour)

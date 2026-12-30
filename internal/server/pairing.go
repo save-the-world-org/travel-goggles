@@ -66,8 +66,9 @@ type hereInput struct {
 type hereOutput struct{ Body Here }
 
 // snapHere reads the position of the pairing with token, places it on a's map and snaps it to the nearest walkway.
-// The position is used for this call and dropped.
-func snapHere(store *pairing.Store, a *airports.Airport, token string) (route.Snapped, error) {
+// With toMap, the real map's gate fit, it places it by that and snaps it along a's corridors (START_ON_CORRIDORS);
+// without, by a's estimated anchor onto the straight walkways. The position is used for this call and dropped.
+func snapHere(store *pairing.Store, a *airports.Airport, token string, toMap func(lat, lon float64) airports.Point) (route.Snapped, error) {
 	p, err := store.Get(token)
 	if errors.Is(err, pairing.ErrUnauthorized) {
 		return route.Snapped{}, huma.Error401Unauthorized("send the token the glasses got when they made the pairing in X-Pairing-Token")
@@ -75,11 +76,15 @@ func snapHere(store *pairing.Store, a *airports.Airport, token string) (route.Sn
 	if err != nil {
 		return route.Snapped{}, huma.Error404NotFound("the phone is not sharing its location")
 	}
+	snap := route.Snap
 	at, ok := a.ToMap(airports.LatLon{Lat: p.Lat, Lon: p.Lon})
+	if toMap != nil {
+		snap, at, ok = route.SnapAlong, toMap(p.Lat, p.Lon), true
+	}
 	if !ok {
 		return route.Snapped{}, huma.Error404NotFound(fmt.Sprintf("%s's map is not tied to the Earth yet; pick a starting point", a.Code))
 	}
-	s, ok := route.Snap(a, at)
+	s, ok := snap(a, at)
 	if !ok {
 		return route.Snapped{}, huma.Error404NotFound(fmt.Sprintf("the phone is more than %d m from every walkway at %s; pick a starting point", route.MaxSnapMetres, a.Code))
 	}
