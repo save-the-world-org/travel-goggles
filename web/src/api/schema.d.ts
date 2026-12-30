@@ -280,6 +280,8 @@ export interface components {
             tripCard: boolean;
             /** @description The walking view counts down to and moves on at each turn by the shared location; the route's turns carry lat and lon (TURN_BY_LOCATION). */
             turnByLocation: boolean;
+            /** @description The waiting view: only the gate and boarding time, chosen by hand or opened on reaching the gate (WAITING_VIEW). */
+            waitingView: boolean;
             /** @description The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW). */
             walkingView: boolean;
         };

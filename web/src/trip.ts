@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
 // The traveler's trip: kept only in the glasses' own storage, never sent to the server (AGENTS.md, Rules).
-// Any field may be empty.
-export type Trip = { departure: string; code: string; flight: string }
+// Any field may be empty; the gate is left out when there is none.
+export type Trip = { departure: string; code: string; flight: string; gate?: string }
 
 const KEY = 'travelGoggles.trip'
 
@@ -19,6 +19,8 @@ export function loadTrip(): Trip | null {
       code: typeof t?.code === 'string' ? t.code : '',
       // Trips saved before the flight field load without one.
       flight: typeof t?.flight === 'string' ? t.flight : '',
+      // Trips saved before the gate field load without one.
+      ...(typeof t?.gate === 'string' && t.gate ? { gate: t.gate } : {}),
     }
   } catch {
     return memory
@@ -54,6 +56,12 @@ export function parseCode(typed: string): string | null {
 export function parseFlight(typed: string): string | null {
   const f = typed.trim().replace(/\s+/g, ' ').toUpperCase()
   return /^[A-Z0-9][A-Z0-9 ]{0,7}$/.test(f) ? f : null
+}
+
+// parseGate answers the gate in upper case, such as "B41", or null unless it is up to 4 letters or digits.
+export function parseGate(typed: string): string | null {
+  const g = typed.trim().toUpperCase()
+  return /^[A-Z0-9]{1,4}$/.test(g) ? g : null
 }
 
 // parseDeparture answers "HH:MM" for a time typed as 14:30, 1430 or 9:05, or null.

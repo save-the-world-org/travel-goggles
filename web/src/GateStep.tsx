@@ -90,8 +90,15 @@ export function GateStep(props: {
   onStart: (p: Place) => void
   // onTrip opens the trip card; without it, there is no Trip button.
   onTrip?: () => void
+  // onWaiting, behind WAITING_VIEW, opens the waiting view; without it, there is no Waiting button.
+  onWaiting?: () => void
 }) {
-  const { airport, gate, token, onGate, onStart, onTrip } = props
+  const { airport, gate, token, onGate, onStart, onTrip, onWaiting } = props
+  const waiting = onWaiting && (
+    <button type="button" className="underline" onClick={onWaiting}>
+      Waiting
+    </button>
+  )
   const client = useClient()
   // Where the phone is, snapped to a walkway, polled so a stop shows within one poll. Null while it is not sharing,
   // is far from every walkway, or the pairing has lapsed.
@@ -124,6 +131,7 @@ export function GateStep(props: {
   return (
     <Screen title={gate ? `${gate.name}: from where?` : `${airport}: your gate`}>
       {!gate && <GateForm airport={airport} label="Your gate" onPlace={onGate} autoFocus />}
+      {!gate && waiting && <p className="text-dim">{waiting}</p>}
       {gate && (
         <>
           <p className="text-dim">
@@ -139,6 +147,7 @@ export function GateStep(props: {
                 </button>
               </>
             )}
+            {waiting && <> {waiting}</>}
           </p>
           {detail.isError && <p role="alert">{detail.error.message}</p>}
           <ul className="flex flex-col gap-1">

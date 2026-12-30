@@ -117,6 +117,8 @@ func run(args []string, log *slog.Logger) error {
 //	TURN_BY_LOCATION  the walking view following the shared location from turn to turn; needs OPEN_MAP and
 //	                  PHONE_LOCATION; retire by 2027-06-30, two weeks after it is on in production
 //	DFW_DIRECTIONS  directions at Dallas/Fort Worth; retire by 2027-07-31, two weeks after it is on in production
+//	WAITING_VIEW    the waiting view with only the gate and boarding time; retire by 2027-06-30, two weeks after it
+//	                is on in production
 //	BNE_DIRECTIONS  directions at Brisbane; retire by 2027-08-31, two weeks after it is on in production
 func features(getenv func(string) string) server.Features {
 	on := func(name string) bool {
@@ -131,6 +133,7 @@ func features(getenv func(string) string) server.Features {
 		StartFromHere:  on("START_FROM_HERE") && on("PHONE_LOCATION"),
 		TurnByLocation: on("TURN_BY_LOCATION"),
 		DFWDirections:  on("DFW_DIRECTIONS"),
+		WaitingView:    on("WAITING_VIEW"),
 		BNEDirections:  on("BNE_DIRECTIONS"),
 	}
 }

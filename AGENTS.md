@@ -30,7 +30,8 @@ Travel Goggles: gate-to-gate walking directions on Ray-Ban Display glasses, no s
   (`src/focus.ts`).
 - Back is `history.back()`. The host allows five history entries: push at most one per screen. The screens are
   airport, gate (with the starting point), directions, walking (behind `WALKING_VIEW`, pushed after directions on
-  start, so Back reaches the map) and trip (behind `TRIP_CARD`, reached from the gate step).
+  start, so Back reaches the map), trip (behind `TRIP_CARD`, reached from the gate step) and waiting (behind
+  `WAITING_VIEW`: pushed from any screen, but from walking it replaces the walking entry, so Back reaches the map).
 - `<meta name="mrbd-web-app-capable" content="yes">` and `application-name` stay in `web/index.html`;
   `web/public/.well-known/meta-wearables-manifest.json` gives the glasses the name, icon and colour.
 - Keep the first load under 300 KB and 15 requests; `web/scripts/size-check.mjs` fails the build past them.
@@ -71,6 +72,11 @@ Behaviour a Change adds that a traveler can see ships behind an environment vari
 - `DFW_DIRECTIONS`: Dallas/Fort Worth (`data/dfw.json`, Terminals A–E, Skylink legs). While off, `served` in
   `cmd/travel-goggles` drops DFW before serving, so no answer changes; it is not in `GET /v1/features`, since the UI
   never asks for DFW by name. Retire by 2027-07-31, two weeks after it is on in production.
+- `WAITING_VIEW`: the waiting view (`src/WaitingView.tsx`): only the gate and the time boarding starts, small and
+  light on black, the whole screen one Back button. A Waiting button on every screen opens it, and with
+  `WALKING_VIEW` and `TURN_BY_LOCATION` it opens by itself once per route when the shared position is within 15 m of
+  the arrival (`arrived` in `src/progress.ts`). The gate is the trip card's optional Gate (kept on the glasses), else
+  the gate being walked to, else "—". Retire by 2027-06-30, two weeks after it is on in production.
 - `BNE_DIRECTIONS`: Brisbane (`data/bne.json`, International and Domestic Terminals, joined only by an Airtrain leg
   between their landside stations; each terminal's gates are reached through its own security). Dropped by `served`
   while off, as DFW is; not in `GET /v1/features`. Retire by 2027-08-31, two weeks after it is on in production.

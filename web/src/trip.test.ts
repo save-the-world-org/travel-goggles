@@ -9,6 +9,7 @@ import {
   parseCode,
   parseDeparture,
   parseFlight,
+  parseGate,
   saveTrip,
   timeLeft,
   useNow,
@@ -84,6 +85,18 @@ describe('trip input', () => {
   })
 
   it.each([
+    ['b41', 'B41'],
+    [' d20 ', 'D20'],
+    ['A1', 'A1'],
+    ['B141', 'B141'],
+    ['B1411', null],
+    ['B-41', null],
+    ['', null],
+  ])('parseGate(%j) is %s', (typed, want) => {
+    expect(parseGate(typed)).toBe(want)
+  })
+
+  it.each([
     ['14:30', '14:30'],
     ['1430', '14:30'],
     ['9:05', '09:05'],
@@ -135,6 +148,15 @@ describe('trip storage', () => {
   it('loads a trip saved before the flight field with the flight empty', () => {
     localStorage.setItem('travelGoggles.trip', JSON.stringify({ departure: '14:30', code: 'AB12CD' }))
     expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD', flight: '' })
+  })
+
+  it('keeps the gate, and loads a trip saved before the gate field without one', () => {
+    const trip = { departure: '14:30', code: 'AB12CD', flight: 'UA 924', gate: 'B41' }
+    saveTrip(trip)
+    expect(loadTrip()).toEqual(trip)
+    localStorage.setItem('travelGoggles.trip', JSON.stringify({ departure: '14:30', code: 'AB12CD', flight: 'UA 924' }))
+    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD', flight: 'UA 924' })
+    expect(loadTrip()?.gate).toBeUndefined()
   })
 
   it('falls back to memory for the session when storage is blocked', () => {
