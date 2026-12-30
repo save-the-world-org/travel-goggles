@@ -3,9 +3,13 @@ package main
 import (
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/save-the-world-org/travel-goggles/internal/airports"
 	"github.com/save-the-world-org/travel-goggles/internal/server"
 )
 
@@ -118,6 +122,62 @@ func TestFeaturesWalkingView(t *testing.T) {
 				t.Fatalf("WALKING_VIEW=%q: features = %+v, want WalkingView %v and nothing else", tt.walkingView, got, tt.want)
 			}
 		})
+	}
+}
+
+// DFW_DIRECTIONS off: DFW is neither listed nor answered, as before it was added. On: it is both.
+func TestDFWDirections(t *testing.T) {
+	all, err := airports.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		env        string
+		wantStatus int
+	}{
+		{"", http.StatusNotFound},
+		{"false", http.StatusNotFound},
+		{"nonsense", http.StatusNotFound},
+		{"true", http.StatusOK},
+		{"1", http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env, func(t *testing.T) {
+			f := features(func(k string) string {
+				if k == "DFW_DIRECTIONS" {
+					return tt.env
+				}
+				return ""
+			})
+			if f.DFWDirections != (tt.wantStatus == http.StatusOK) || f.TripCard || f.OpenMap || f.WalkingView {
+				t.Fatalf("DFW_DIRECTIONS=%q: features = %+v", tt.env, f)
+			}
+			h := server.New(server.Options{UI: fstest.MapFS{}, Log: slog.New(slog.NewJSONHandler(io.Discard, nil)), Features: f}, served(all, f))
+			get := func(path string) (int, string) {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+				return rec.Code, rec.Body.String()
+			}
+			if status, body := get("/v1/airports/DFW"); status != tt.wantStatus {
+				t.Fatalf("GET /v1/airports/DFW = %d, want %d: %s", status, tt.wantStatus, body)
+			}
+			_, list := get("/v1/airports")
+			if strings.Contains(list, `"code":"DFW"`) != (tt.wantStatus == http.StatusOK) || !strings.Contains(list, `"code":"IAD"`) {
+				t.Fatalf("GET /v1/airports = %s", list)
+			}
+			if _, body := get("/v1/features"); strings.Contains(body, "DFW") || strings.Contains(body, "dfw") {
+				t.Fatalf("GET /v1/features = %s, want no DFW flag", body)
+			}
+			status, body := get("/v1/airports/DFW/route?from=sec-a&to=gate-d20")
+			t.Logf("GET /v1/airports: %s", list)
+			t.Logf("GET /v1/airports/DFW/route?from=sec-a&to=gate-d20: %d %s", status, body)
+			if status != tt.wantStatus || (status == http.StatusOK && !strings.Contains(body, "Take the Skylink to Terminal D")) {
+				t.Fatalf("route: %d %s", status, body)
+			}
+		})
+	}
+	if len(all) < 2 || all["DFW"] == nil {
+		t.Fatal("served changed the airports it was given")
 	}
 }
 

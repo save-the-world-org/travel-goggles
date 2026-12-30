@@ -613,3 +613,105 @@ describe('Trip card', () => {
     expect(screen.getAllByText('—')).toHaveLength(3)
   })
 })
+
+describe('DFW', () => {
+  // DFW as the Go service answers it with DFW_DIRECTIONS on: its checkpoints, Skylink stations and the A → D20 route.
+  const terminals = ['A', 'B', 'C', 'D', 'E']
+  const starts = [
+    ...terminals.map((t) => ({ id: `sec-${t.toLowerCase()}`, name: `Terminal ${t} security`, kind: 'checkpoint', area: `Terminal ${t}`, at: [0, 0] })),
+    ...terminals.flatMap((t) => ['north', 'south'].map((s) => ({
+      id: `st-${t.toLowerCase()}-${s[0]}`, name: `Skylink, Terminal ${t} ${s}`, kind: 'station', area: `Terminal ${t}`, at: [0, 0],
+    }))),
+  ]
+  const d20 = { id: 'gate-d20', name: 'Gate D20', kind: 'gate', area: 'Terminal D', at: [-450.9, 69.9] }
+  const route = {
+    from: 'Terminal A security', to: 'Gate D20', walkMetres: 571.1, walkFeet: 1873.6, walkMinutes: 8, trainMinutes: 6, minutes: 14,
+    legs: [
+      { train: false, metres: 353.4, path: [[420, 900], [480, 900], [383, 1133], [412, 1162]], step: 'Walk 1,159 ft (353 m) to Skylink, Terminal A north' },
+      { train: true, metres: 1724, rideMinutes: 6, path: [[412, 1162], [-412, 1162], [-412, 638], [-412, 262]], step: 'Take the Skylink to Terminal D (about 6 min)' },
+      { train: false, metres: 217.7, path: [[-412, 262], [-383, 233], [-450.9, 69.9]], step: 'Walk 714 ft (218 m) to Gate D20' },
+    ],
+    turns: [
+      { direction: 'left', metres: 60, feet: 196.9, step: 'Turn left' },
+      { direction: 'right', metres: 252.4, feet: 828, step: 'Turn right' },
+      { direction: 'train', metres: 41, feet: 134.6, rideMinutes: 6, step: 'Train to Terminal D, about 6 min' },
+      { direction: 'right', metres: 41, feet: 134.6, step: 'Turn right' },
+      { direction: 'arrive', metres: 176.7, feet: 579.6, step: 'Gate D20' },
+    ],
+  }
+  function dfw(req: Request): Response {
+    switch (new URL(req.url).pathname) {
+      case '/v1/airports':
+        return json(200, { items: [
+          { code: 'DFW', name: 'Dallas/Fort Worth International', city: 'Dallas/Fort Worth, Texas' },
+          { code: 'IAD', name: 'Washington Dulles International', city: 'Dulles, Virginia' },
+        ] })
+      case '/v1/airports/DFW':
+        return json(200, {
+          code: 'DFW', name: 'Dallas/Fort Worth International', city: '', source: '', trainSource: '', mapSource: 'schematic',
+          outlines: [{ name: 'Terminal A', points: [[150, 1250], [500, 900], [150, 550]] }], places: [...starts, d20],
+        })
+      case '/v1/airports/DFW/gates/D20':
+        return json(200, d20)
+      case '/v1/airports/DFW/gates/D99':
+        return json(404, { status: 404, title: 'Not Found', detail: 'gate D99 is not known at DFW', suggestions: ['D39', 'D29', 'D19'] })
+      case '/v1/airports/DFW/route':
+        return json(200, route)
+    }
+    return api(req)
+  }
+
+  beforeEach(() => {
+    history.replaceState(null, '')
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => dfw(input)))
+  })
+  afterEach(() => {
+    cleanup()
+    walkingView = false
+    vi.unstubAllGlobals()
+  })
+
+  async function toGate(user: ReturnType<typeof userEvent.setup>) {
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /DFW/ }))
+    expect(await screen.findByRole('heading', { name: 'DFW: your gate' })).toBeTruthy()
+    const gate = await screen.findByLabelText('Your gate')
+    await user.type(gate, 'D99{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toContain("Gate D99 isn't known at DFW")
+    expect(screen.getByRole('button', { name: 'D39' })).toBeTruthy()
+    await user.clear(gate)
+    await user.type(gate, 'D20{Enter}')
+    expect(await screen.findByRole('heading', { name: 'Gate D20: from where?' })).toBeTruthy()
+  }
+
+  it('lists DFW, suggests DFW gates for D99, and offers every checkpoint and Skylink station as a button, the first focused', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    expect(await screen.findByRole('button', { name: /Dallas\/Fort Worth International/ })).toBeTruthy()
+    cleanup()
+    await toGate(user)
+    for (const s of starts) expect(screen.getByRole('button', { name: s.name })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Terminal A security' })))
+  })
+
+  it('from Terminal A security to D20, shows the route, distance, time and the Skylink step', async () => {
+    const user = userEvent.setup()
+    await toGate(user)
+    await user.click(screen.getByRole('button', { name: 'Terminal A security' }))
+    expect(await screen.findByText('Take the Skylink to Terminal D (about 6 min)')).toBeTruthy()
+    expect(screen.getByText('1,874 ft (571 m)')).toBeTruthy()
+    expect(screen.getByText('about 14 min')).toBeTruthy()
+    expect(screen.getAllByTestId('route-line')).toHaveLength(3)
+  })
+
+  it('in the walking view, the train turn reads Train to Terminal D', async () => {
+    walkingView = true
+    const user = userEvent.setup()
+    await toGate(user)
+    await user.click(screen.getByRole('button', { name: 'Terminal A security' }))
+    await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe('Left'))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe('Train to Terminal D, about 6 min'))
+  })
+})

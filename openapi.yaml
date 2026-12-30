@@ -288,7 +288,7 @@ components:
           description: The direction for this leg.
           type: string
         train:
-          description: True for an AeroTrain ride, false for a walk.
+          description: True for a ride on the airport's train, false for a walk.
           type: boolean
       required:
         - train
@@ -498,7 +498,7 @@ components:
           description: Name of the destination.
           type: string
         trainMinutes:
-          description: AeroTrain ride time of all the train legs.
+          description: Ride time on the airport's train of all the train legs.
           format: int64
           type: integer
         turns:
@@ -577,7 +577,7 @@ components:
       additionalProperties: false
       properties:
         direction:
-          description: "What to do at the turn: turn left or right, go straight on through a jog, board the AeroTrain, or arrive."
+          description: "What to do at the turn: turn left or right, go straight on through a jog, board the airport's train, or arrive."
           enum:
             - left
             - right
@@ -748,7 +748,7 @@ paths:
       summary: Get where the paired phone is, snapped to the nearest walkway
   /v1/airports/{code}/route:
     get:
-      description: The quickest route by walking time (1.3 m/s) plus AeroTrain ride time.
+      description: The quickest route by walking time (1.3 m/s) plus the airport's train ride time.
       operationId: get-route
       parameters:
         - in: path

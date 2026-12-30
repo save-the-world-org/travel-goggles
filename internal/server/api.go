@@ -32,7 +32,7 @@ type NearAirport struct {
 	DistanceKm *float64 `json:"distanceKm,omitempty" doc:"Great-circle distance from lat and lon to the airport's reference point, to 0.1 km. Only when lat and lon are given."`
 }
 
-// Place is a point a traveler can pick: a gate, a security checkpoint or an AeroTrain station.
+// Place is a point a traveler can pick: a gate, a security checkpoint or a station of the airport's train.
 type Place struct {
 	ID   string         `json:"id" example:"gate-b41"`
 	Name string         `json:"name" example:"Gate B41"`
@@ -71,6 +71,9 @@ type Features struct {
 	WalkingView   bool `json:"walkingView" doc:"The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW)."`
 	PhoneLocation bool `json:"phoneLocation" doc:"Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION)."`
 	StartFromHere bool `json:"startFromHere" doc:"Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION)."`
+	// DFWDirections serves DFW (DFW_DIRECTIONS). The binary drops DFW from the airports it serves when it is off, so
+	// the UI never needs it.
+	DFWDirections bool `json:"-"`
 }
 
 type featuresOutput struct{ Body Features }
@@ -227,7 +230,7 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 	huma.Register(api, huma.Operation{
 		OperationID: "get-route", Method: http.MethodGet, Path: "/v1/airports/{code}/route",
 		Summary:     "Get walking directions between two places",
-		Description: "The quickest route by walking time (1.3 m/s) plus AeroTrain ride time.",
+		Description: "The quickest route by walking time (1.3 m/s) plus the airport's train ride time.",
 	}, func(ctx context.Context, in *routeInput) (*routeOutput, error) {
 		a, err := lookup(in.Code)
 		if err != nil {
