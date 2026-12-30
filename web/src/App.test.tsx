@@ -17,13 +17,15 @@ let tripCard = false
 // The OPEN_MAP flag, and whether the server could line up OpenStreetMap's outlines.
 let openMap = false
 let fromOSM = false
+// The WALKING_VIEW flag.
+let walkingView = false
 
 // A stand-in for the API, answering as the Go service does.
 function api(req: Request): Response {
   const url = new URL(req.url)
   switch (url.pathname) {
     case '/v1/features':
-      return json(200, { tripCard, openMap })
+      return json(200, { tripCard, openMap, walkingView })
     case '/v1/airports':
       return json(200, { items: [{ code: 'IAD', name: 'Washington Dulles International', city: 'Dulles, Virginia' }] })
     case '/v1/airports/IAD':
@@ -51,6 +53,12 @@ function api(req: Request): Response {
           { train: false, metres: 150.4, path: [[110, 0], [0, 35], [0, 70]], step: 'Walk 493 ft (150 m) to AeroTrain, Main Terminal station' },
           { train: true, metres: 573, rideMinutes: 3, path: [[0, 70], [-300, 640]], step: 'Take the AeroTrain to Concourse B (about 3 min)' },
           { train: false, metres: 49, path: [[-300, 640], [-309, 600]], step: 'Walk 161 ft (49 m) to Gate B41' },
+        ],
+        turns: [
+          { direction: 'right', metres: 115.4, feet: 378.7, step: 'Turn right' },
+          { direction: 'train', metres: 35, feet: 114.8, rideMinutes: 3, step: 'Train to Concourse B, about 3 min' },
+          { direction: 'left', metres: 40, feet: 131.2, step: 'Turn left' },
+          { direction: 'arrive', metres: 9, feet: 29.5, step: 'Gate B41' },
         ],
       })
   }
@@ -193,6 +201,111 @@ describe('Open map', () => {
   })
 })
 
+describe('Walking view', () => {
+  beforeEach(() => {
+    history.replaceState(null, '')
+    clearTrip()
+    walkingView = true
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) => api(input)))
+  })
+  afterEach(() => {
+    cleanup()
+    clearTrip()
+    walkingView = false
+    tripCard = false
+    vi.unstubAllGlobals()
+  })
+
+  // start picks IAD, B41 and East security by keyboard, once the flags have loaded.
+  async function start(user: ReturnType<typeof userEvent.setup>) {
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /IAD/ }))
+    await user.type(await screen.findByLabelText('Your gate'), 'B41{Enter}')
+    await user.click(await screen.findByRole('button', { name: east.name }))
+  }
+
+  const turnShown = async (word: string, ft: string) => {
+    await waitFor(() => expect(screen.getByTestId('turn').textContent).toBe(word))
+    expect(screen.getByTestId('turn-feet').textContent).toBe(ft)
+  }
+
+  it('with WALKING_VIEW off, starting a route shows the map and no Walk button', async () => {
+    walkingView = false
+    await start(userEvent.setup())
+    expect(await screen.findByText('about 6 min')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Walk' })).toBeNull()
+    expect(screen.queryByTestId('turn')).toBeNull()
+  })
+
+  it('opens on start with the first turn and its feet, Next focused, and the gate dim beneath', async () => {
+    const before = history.length
+    await start(userEvent.setup())
+    expect(await screen.findByRole('heading', { name: 'Walking to Gate B41' })).toBeTruthy()
+    await turnShown('Right', '379 ft')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' })))
+    expect(screen.getByText('Gate B41').className).toContain('text-dim')
+    expect(screen.queryByText('about 6 min')).toBeNull()
+    // Home, gate, directions, walking: four entries, within the host's five.
+    expect(history.length - before).toBe(3)
+  })
+
+  it('moves on with each press, says the train ride, and at the last turn shows the gate with no Next', async () => {
+    const user = userEvent.setup()
+    await start(user)
+    await turnShown('Right', '379 ft')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' })))
+    await user.keyboard('{Enter}')
+    await turnShown('Train to Concourse B, about 3 min', '115 ft')
+    await user.keyboard('{Enter}')
+    await turnShown('Left', '131 ft')
+    await user.keyboard('{Enter}')
+    await turnShown('Gate B41', '30 ft')
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Map' })))
+  })
+
+  it.each([
+    ['Back', () => history.back()],
+    ['the Map button', () => screen.getByRole('button', { name: 'Map' }).click()],
+  ])('%s shows the map, and Walk returns at the same turn without adding history', async (_, back) => {
+    const user = userEvent.setup()
+    const before = history.length
+    await start(user)
+    await turnShown('Right', '379 ft')
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await turnShown('Train to Concourse B, about 3 min', '115 ft')
+
+    back()
+    expect(await screen.findByRole('heading', { name: 'To Gate B41' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Walk' }))
+    await turnShown('Train to Concourse B, about 3 min', '115 ft')
+    expect(history.length - before).toBe(3)
+  })
+
+  it.each([
+    ['with a flight saved', true, 'UA 924', 'UA 924 · Gate B41'],
+    ['with no flight saved', true, '', 'Gate B41'],
+    ['with TRIP_CARD off', false, 'UA 924', 'Gate B41'],
+  ])('%s, the dim line reads %4$s', async (_, card, flight, line) => {
+    tripCard = card
+    saveTrip({ departure: '', code: '', flight })
+    await start(userEvent.setup())
+    await turnShown('Right', '379 ft')
+    expect(screen.getByText(line).className).toContain('text-dim')
+    expect(screen.queryByText(/UA 924/)).toBe(card && flight ? screen.getByText(line) : null)
+  })
+
+  it('shows — when the route cannot be found', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: Request) =>
+      new URL(input.url).pathname.endsWith('/route') ? json(422, { status: 422, detail: 'no walking route' }) : api(input)))
+    await start(userEvent.setup())
+    expect((await screen.findByRole('alert')).textContent).toContain('no walking route')
+    expect(screen.getByTestId('turn').textContent).toBe('—')
+    expect(screen.getByTestId('turn-feet').textContent).toBe('—')
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
+  })
+})
+
 describe('Trip card', () => {
   // Every request the app makes: its address, headers and body.
   let sent: string[]
@@ -235,7 +348,7 @@ describe('Trip card', () => {
 
   it('with TRIP_CARD off, shows no Trip button and no boarding line', async () => {
     tripCard = false
-    saveTrip({ departure: '14:30', code: 'AB12CD' })
+    saveTrip({ departure: '14:30', code: 'AB12CD', flight: '' })
     const user = userEvent.setup()
     renderApp()
     await toGate(user)
@@ -260,6 +373,8 @@ describe('Trip card', () => {
 
     await user.keyboard('14:30')
     await user.tab()
+    expect(document.activeElement).toBe(screen.getByLabelText('Flight'))
+    await user.tab()
     expect(document.activeElement).toBe(screen.getByLabelText('Code'))
     await user.keyboard('ab12cd{Enter}')
 
@@ -270,7 +385,7 @@ describe('Trip card', () => {
     const code = screen.getByLabelText('Confirmation code')
     expect(code.textContent).toBe('AB12CD')
     expect(code.className).toContain('text-5xl')
-    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD' })
+    expect(loadTrip()).toEqual({ departure: '14:30', code: 'AB12CD', flight: '' })
 
     // Home, gate, trip: one history entry per screen; Back returns to the gate step.
     expect(push).toHaveBeenCalledTimes(2)
@@ -282,7 +397,7 @@ describe('Trip card', () => {
 
   it('says closed and started once those times have passed', async () => {
     vi.setSystemTime(new Date(2026, 11, 29, 14, 0))
-    saveTrip({ departure: '14:30', code: '' })
+    saveTrip({ departure: '14:30', code: '', flight: '' })
     await openTrip()
     expect(await screen.findByText('closed')).toBeTruthy()
     expect(screen.getByText('started')).toBeTruthy()
@@ -324,7 +439,7 @@ describe('Trip card', () => {
     [new Date(2026, 11, 29, 13, 45), 'Boarding starts before you arrive'],
   ])('at %s the directions say: %s, and no request carries the trip', async (now, verdict) => {
     vi.setSystemTime(now)
-    saveTrip({ departure: '14:30', code: 'AB12CD' })
+    saveTrip({ departure: '14:30', code: 'AB12CD', flight: '' })
     const user = userEvent.setup()
     renderApp()
     await toGate(user)
@@ -352,7 +467,7 @@ describe('Trip card', () => {
 
     cleanup()
     history.replaceState(null, '')
-    saveTrip({ departure: '14:30', code: '' })
+    saveTrip({ departure: '14:30', code: '', flight: '' })
     vi.stubGlobal('fetch', vi.fn(async (input: Request) =>
       new URL(input.url).pathname.endsWith('/route') ? json(422, { status: 422, detail: 'no walking route' }) : api(input)))
     renderApp()

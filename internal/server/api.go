@@ -58,8 +58,9 @@ type GateNotFound struct {
 
 // Features are the release flags the UI shows or hides behaviour by. They carry no traveler data.
 type Features struct {
-	TripCard bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
-	OpenMap  bool `json:"openMap" doc:"The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP)."`
+	TripCard    bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
+	OpenMap     bool `json:"openMap" doc:"The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP)."`
+	WalkingView bool `json:"walkingView" doc:"The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW)."`
 }
 
 type featuresOutput struct{ Body Features }

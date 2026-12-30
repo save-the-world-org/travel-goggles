@@ -10,19 +10,21 @@ import {
   loadTrip,
   parseCode,
   parseDeparture,
+  parseFlight,
   saveTrip,
   timeLeft,
   useNow,
   type Trip,
 } from './trip'
 
-// TripCard keeps the departure time and confirmation code on the glasses and counts down to check-in closing and
+// TripCard keeps the departure time, confirmation code and flight on the glasses and counts down to check-in closing and
 // boarding. Nothing here calls the API.
 export function TripCard() {
   const now = useNow()
   const [trip, setTrip] = useState<Trip | null>(loadTrip)
   const [departure, setDeparture] = useState(trip?.departure ?? '')
   const [code, setCode] = useState(trip?.code ?? '')
+  const [flight, setFlight] = useState(trip?.flight ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const first = useFocusOnMount<HTMLInputElement>()
 
@@ -30,13 +32,16 @@ export function TripCard() {
     e.preventDefault()
     const d = departure.trim() ? parseDeparture(departure) : ''
     const c = code.trim() ? parseCode(code) : ''
+    const f = flight.trim() ? parseFlight(flight) : ''
     if (d === null) return setProblem('Type the departure time as HH:MM, such as 14:30.')
     if (c === null) return setProblem('The confirmation code is 6 letters or digits.')
-    const next = { departure: d, code: c }
+    if (f === null) return setProblem('The flight is up to 8 letters, digits and spaces, such as UA 924.')
+    const next = { departure: d, code: c, flight: f }
     saveTrip(next)
     setTrip(next)
     setDeparture(d)
     setCode(c)
+    setFlight(f)
     setProblem(null)
   }
 
@@ -45,6 +50,7 @@ export function TripCard() {
     setTrip(null)
     setDeparture('')
     setCode('')
+    setFlight('')
     setProblem(null)
   }
 
@@ -63,6 +69,17 @@ export function TripCard() {
             inputMode="numeric"
             autoComplete="off"
             ref={first}
+          />
+        </label>
+        <label className="flex items-center gap-3">
+          <span className="w-32">Flight</span>
+          <input
+            className="field w-40"
+            value={flight}
+            onInput={(e) => setFlight((e.target as HTMLInputElement).value)}
+            placeholder="UA 924"
+            autoCapitalize="characters"
+            autoComplete="off"
           />
         </label>
         <label className="flex items-center gap-3">
