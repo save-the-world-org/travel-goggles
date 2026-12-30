@@ -66,11 +66,12 @@ type GateNotFound struct {
 
 // Features are the release flags the UI shows or hides behaviour by. They carry no traveler data.
 type Features struct {
-	TripCard      bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
-	OpenMap       bool `json:"openMap" doc:"The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP)."`
-	WalkingView   bool `json:"walkingView" doc:"The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW)."`
-	PhoneLocation bool `json:"phoneLocation" doc:"Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION)."`
-	StartFromHere bool `json:"startFromHere" doc:"Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION)."`
+	TripCard       bool `json:"tripCard" doc:"The trip card: departure time, confirmation code and boarding countdowns, kept on the glasses (TRIP_CARD)."`
+	OpenMap        bool `json:"openMap" doc:"The airport's real outlines from OpenStreetMap under the route, with its credit (OPEN_MAP)."`
+	WalkingView    bool `json:"walkingView" doc:"The walking view: the next turn and the feet to it, opened when a route starts (WALKING_VIEW)."`
+	PhoneLocation  bool `json:"phoneLocation" doc:"Sharing the phone's location with the glasses through a pairing, held in memory only (PHONE_LOCATION)."`
+	StartFromHere  bool `json:"startFromHere" doc:"Directions from where the paired phone is, snapped to the nearest walkway (START_FROM_HERE, with PHONE_LOCATION)."`
+	TurnByLocation bool `json:"turnByLocation" doc:"The walking view counts down to and moves on at each turn by the shared location; the route's turns carry lat and lon (TURN_BY_LOCATION)."`
 	// DFWDirections serves DFW (DFW_DIRECTIONS). The binary drops DFW from the airports it serves when it is off, so
 	// the UI never needs it.
 	DFWDirections bool `json:"-"`
@@ -260,6 +261,14 @@ func Register(api huma.API, all map[string]*airports.Airport, f Features, maps O
 		}
 		if err != nil {
 			return nil, err
+		}
+		// Without the real map lined up the turns have no real-world position, and the walking view stays on taps.
+		if f.TurnByLocation && f.OpenMap && maps != nil {
+			if m, err := maps.Get(ctx, a); err == nil && m.LatLon != nil {
+				for i := range r.Turns {
+					r.Turns[i].Lat, r.Turns[i].Lon = m.LatLon(r.Turns[i].At)
+				}
+			}
 		}
 		return &routeOutput{Body: *r}, nil
 	})

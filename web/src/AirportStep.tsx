@@ -7,7 +7,8 @@ import { PhonePanel, type PhoneLocation } from './PhoneLocation'
 // Rounded to about 100 m, so a phone moving inside the terminal doesn't reload the list on every poll.
 const near = (deg: number) => Math.round(deg * 1000) / 1000
 
-// AirportStep lists the airports. phone is the pairing with the phone, which App holds so later steps keep it.
+// AirportStep lists the airports, nearest first while phone shares a position. phone is the pairing with the phone,
+// which App holds so later steps, the walking view among them, keep it.
 export function AirportStep({ onChoose, phone }: { onChoose: (code: string) => void; phone: PhoneLocation }) {
   const client = useClient()
   const { phoneLocation } = useFeatures()

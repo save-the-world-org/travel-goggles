@@ -65,6 +65,12 @@ func TestFeatures(t *testing.T) {
 	if _, body := get(t, handlerWith(t, Features{}), "/v1/features"); !strings.Contains(body, `"walkingView":false`) {
 		t.Fatalf("with WALKING_VIEW off, GET /v1/features = %s", body)
 	}
+	if _, body := get(t, handlerWith(t, Features{TurnByLocation: true}), "/v1/features"); !strings.Contains(body, `"turnByLocation":true`) {
+		t.Fatalf("with TURN_BY_LOCATION on, GET /v1/features = %s", body)
+	}
+	if _, body := get(t, handlerWith(t, Features{}), "/v1/features"); !strings.Contains(body, `"turnByLocation":false`) {
+		t.Fatalf("with TURN_BY_LOCATION off, GET /v1/features = %s", body)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			status, body := get(t, handlerWith(t, tt.f), "/v1/features")
@@ -93,7 +99,8 @@ func (f fakeMap) Get(context.Context, *airports.Airport) (*osmmap.Map, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	m := &osmmap.Map{}
+	// A metre east or north is a millionth of a degree from 38.95, -77.45.
+	m := &osmmap.Map{LatLon: func(p airports.Point) (float64, float64) { return 38.95 + p[1]/1e6, -77.45 + p[0]/1e6 }}
 	// IAD has under 200 gates.
 	for i := range max(1, f.n/10) {
 		m.Gates = append(m.Gates, airports.Point{-1309 + float64(i), 1600})
@@ -140,6 +147,56 @@ func TestAirportMap(t *testing.T) {
 			}
 			if got.MapCredit != "© OpenStreetMap contributors" || len(got.Outlines) != 1 || len(got.MapGates) != 10 {
 				t.Fatalf("want the real outlines and the credit, got %+v", got)
+			}
+		})
+	}
+}
+
+// The route's turns carry a real-world position only with TURN_BY_LOCATION and OPEN_MAP on and the map lined up.
+func TestRouteTurnPositions(t *testing.T) {
+	tests := []struct {
+		name    string
+		f       Features
+		maps    OpenMap
+		wantGeo bool
+	}{
+		{"off", Features{OpenMap: true}, fakeMap{n: 100}, false},
+		{"on without the open map", Features{TurnByLocation: true}, fakeMap{n: 100}, false},
+		{"on, map failing", Features{TurnByLocation: true, OpenMap: true}, fakeMap{err: errors.New("down")}, false},
+		{"on, map lined up", Features{TurnByLocation: true, OpenMap: true}, fakeMap{n: 100}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := get(t, handlerOpts(t, Options{Features: tt.f, OpenMap: tt.maps}), "/v1/airports/IAD/route?from=sec-east&to=gate-b41")
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+			if i := strings.Index(body, `"turns":`); i >= 0 {
+				t.Logf("GET route: %d %s", status, body[i:])
+			}
+			if got := strings.Contains(body, `"lat":`) || strings.Contains(body, `"lon":`); got != tt.wantGeo {
+				t.Fatalf("lat/lon in the answer = %v, want %v: %s", got, tt.wantGeo, body)
+			}
+			var r struct {
+				Turns []struct {
+					At       airports.Point `json:"at"`
+					Lat, Lon float64
+				} `json:"turns"`
+			}
+			if err := json.Unmarshal([]byte(body), &r); err != nil {
+				t.Fatal(err)
+			}
+			last := r.Turns[len(r.Turns)-1]
+			if last.At == (airports.Point{}) {
+				t.Fatalf("arrival has no position: %+v", last)
+			}
+			if !tt.wantGeo {
+				return
+			}
+			for i, tn := range r.Turns {
+				if tn.Lat != 38.95+tn.At[1]/1e6 || tn.Lon != -77.45+tn.At[0]/1e6 {
+					t.Errorf("turn %d at %v is %v,%v", i, tn.At, tn.Lat, tn.Lon)
+				}
 			}
 		})
 	}

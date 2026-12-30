@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useRoute, type Place } from './api/client'
 import type { components } from './api/schema'
 import { feet, UNKNOWN } from './format'
+import { progress, type Fix } from './progress'
 
 type Turn = components['schemas']['Turn']
 
@@ -32,7 +33,9 @@ function what(t: Turn | undefined): string {
 }
 
 // WalkingView shows only the turn at index turn and the feet to it, with the gate and flight dim beneath, for a
-// glance while walking. Next moves on (Enter on the touchpad); Map and Back return to the directions map.
+// glance while walking. Next moves on (Enter on the touchpad); Map and Back return to the directions map. With a
+// usable fix and turns placed in the real world (TURN_BY_LOCATION), the feet are the live distance to the turn, and
+// reaching it moves on by itself through onReach; otherwise the route's feet show and only Next moves on.
 export function WalkingView(props: {
   airport: string
   from: Place
@@ -41,13 +44,20 @@ export function WalkingView(props: {
   token?: string | null
   turn: number
   flight?: string | null
+  fix?: Fix | null
   onNext: () => void
+  onReach?: (turn: number) => void
 }) {
-  const { airport, from, to, token, turn, flight, onNext } = props
+  const { airport, from, to, token, turn, flight, fix = null, onNext, onReach } = props
   const route = useRoute(airport, from.id, to.id, token)
   const turns = route.data?.turns ?? []
-  const i = Math.max(0, Math.min(turn, turns.length - 1))
+  const live = progress(turns, Math.max(0, Math.min(turn, turns.length - 1)), fix)
+  const i = live.index
   const t = turns[i] as Turn | undefined
+  // A turn reached is kept in App, so it survives a trip to the map and back; it only ever moves forward.
+  useEffect(() => {
+    if (i > turn) onReach?.(i)
+  }, [i, turn, onReach])
   const hasNext = i < turns.length - 1
   const next = useRef<HTMLButtonElement>(null)
   const map = useRef<HTMLButtonElement>(null)
@@ -65,7 +75,7 @@ export function WalkingView(props: {
           {what(t)}
         </p>
         <p className="text-2xl" data-testid="turn-feet">
-          {feet(t?.feet)}
+          {feet(live.feet ?? t?.feet)}
         </p>
         {route.isError && <p role="alert">{route.error.message}</p>}
       </div>

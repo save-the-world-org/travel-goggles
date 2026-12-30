@@ -230,6 +230,17 @@ func TestGet(t *testing.T) {
 			if !near(m.Gates[1], a.Node("gate-b41").At, 1.5) {
 				t.Errorf("gate B41 at %v, want about %v", m.Gates[1], a.Node("gate-b41").At)
 			}
+			// LatLon undoes the fit: each schematic gate lands within 0.5 m of where OpenStreetMap holds it.
+			b := a.OSMBounds
+			lat0, lon0 := (b[0]+b[2])/2, (b[1]+b[3])/2
+			turn := similarity{c: math.Cos(0.44), s: math.Sin(0.44), tx: 35, ty: -60}
+			for _, ref := range []string{"A6", "B41", "C10", "D20"} {
+				g, _ := a.Gate(ref)
+				lat, lon := m.LatLon(g.At)
+				if d := project(lat, lon, lat0, lon0); !near(d, turn.apply(g.At), 0.5) {
+					t.Errorf("gate %s at %v,%v: %v m, want about %v", ref, lat, lon, d, turn.apply(g.At))
+				}
+			}
 			// Served from memory for a day, then fetched again.
 			now = now.Add(23 * time.Hour)
 			if _, err := s.Get(context.Background(), a); err != nil || calls.Load() != 1 {

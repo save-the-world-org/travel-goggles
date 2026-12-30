@@ -48,6 +48,8 @@ export function usePhoneLocation() {
   }
 }
 
+// PhoneLocation is the pairing and position usePhoneLocation answers. App holds it, so the walking view reads the
+// same pairing the airport step made.
 export type PhoneLocation = ReturnType<typeof usePhoneLocation>
 
 // PhonePanel shows the code and the phone page's address, and whether the phone's location is on.
